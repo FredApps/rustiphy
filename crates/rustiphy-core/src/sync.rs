@@ -153,7 +153,8 @@ fn sync_batch(
         });
     }
     graph.refresh_communities(&mut total);
-    if let Some(store) = store {
+    // A reader leaves the index to the process that owns it.
+    if let Some(store) = store.filter(|s| s.is_writable()) {
         total.delta.files.extend(graph.take_restamped().files);
         store.apply(graph, &total)?;
     }

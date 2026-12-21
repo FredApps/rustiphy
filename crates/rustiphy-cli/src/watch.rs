@@ -8,17 +8,15 @@ use anyhow::{Context, Result};
 use notify_debouncer_mini::notify::RecursiveMode;
 use notify_debouncer_mini::{DebouncedEventBatch, new_debouncer};
 use rustiphy_core::scan;
-use rustiphy_core::{CodeGraph, GraphStore, reconcile, sync_paths};
+use rustiphy_core::{CodeGraph, reconcile, sync_paths};
 
-use crate::index::repo_root;
+use crate::index::{open_writable, repo_root};
 
 const DEBOUNCE: Duration = Duration::from_millis(100);
 
 pub async fn run(path: &Path) -> Result<()> {
     let root = repo_root(path)?;
-    // redb locks the file: this is the only handle for the whole session.
-    let store = GraphStore::open_or_create(&GraphStore::default_path(&root))
-        .context("cannot open the index (is another rustiphy process using it?)")?;
+    let store = open_writable(&root)?;
 
     let started = Instant::now();
     let mut graph = match store.load_graph()? {
@@ -95,8 +93,7 @@ pub async fn run(path: &Path) -> Result<()> {
         }
     }
     drop(debouncer);
-    store.flush().context("cannot flush the index")?;
-    println!("[watch] index saved, stopped");
+    println!("[watch] stopped");
     Ok(())
 }
 

@@ -369,9 +369,6 @@ pub async fn run(path: &Path) -> Result<()> {
         .await
         .context("MCP handshake failed")?;
     service.waiting().await?;
-    if let Some(store) = &state.read().unwrap_or_else(|e| e.into_inner()).store {
-        store.flush()?;
-    }
     Ok(())
 }
 

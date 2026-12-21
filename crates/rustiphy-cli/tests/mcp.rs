@@ -5,6 +5,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
+use rustiphy_core::{CodeGraph, GraphStore, scan};
 use serde_json::{Value, json};
 
 struct Client {
@@ -68,6 +69,32 @@ impl Client {
         }
     }
 
+    fn initialize(&mut self) -> Value {
+        let init = self.request(
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}),
+        );
+        self.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        init
+    }
+
+    /// Polls until the watcher has indexed the function `name`.
+    fn wait_for(&mut self, name: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let (_, found) = self.call("search_symbols", json!({"query": name}));
+            if found[0].contains("matches=1") {
+                assert!(found[0].contains(&format!("#{name}|fn|")));
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "watcher never applied the edit: {found:?}"
+            );
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     fn call(&mut self, tool: &str, arguments: Value) -> (bool, Vec<String>) {
         let r = self.request("tools/call", json!({"name": tool, "arguments": arguments}));
         let texts = r["content"]
@@ -83,6 +110,8 @@ impl Client {
 impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.child.kill();
+        // Its file locks are gone once it is reaped.
+        let _ = self.child.wait();
     }
 }
 
@@ -111,12 +140,7 @@ fn test_mcp_tools_end_to_end() {
     fs::write(root.join("secret.rs"), "fn hidden() {}\n").unwrap();
     let mut c = Client::start(root);
 
-    let init = c.request(
-        "initialize",
-        json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}),
-    );
-    assert_eq!(init["serverInfo"]["name"], "rustiphy");
-    c.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    assert_eq!(c.initialize()["serverInfo"]["name"], "rustiphy");
 
     let tools = c.request("tools/list", json!({}));
     let mut names: Vec<&str> = tools["tools"]
@@ -233,17 +257,93 @@ fn test_mcp_tools_end_to_end() {
     let mut src = fs::read_to_string(root.join("src/lib.rs")).unwrap();
     src.push_str("\npub fn freshly_added() -> u32 {\n    check(2)\n}\n");
     fs::write(root.join("src/lib.rs"), src).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let (_, found) = c.call("search_symbols", json!({"query": "freshly_added"}));
-        if found[0].contains("matches=1") {
-            assert!(found[0].contains("src/lib.rs#freshly_added|fn|"));
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "watcher never applied the edit: {found:?}"
-        );
-        thread::sleep(Duration::from_millis(100));
+    c.wait_for("freshly_added");
+}
+
+fn cli(root: &Path, args: &[&str]) -> (bool, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_rustiphy"))
+        .args(args)
+        .current_dir(root)
+        .env("RUSTIPHY_NO_AUTO_SETUP", "1")
+        .output()
+        .unwrap();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    (out.status.success(), text(&out.stdout), text(&out.stderr))
+}
+
+/// Two servers, builds and queries share one index while files change.
+#[test]
+fn processes_share_the_index() {
+    const EDITS: usize = 12;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for i in 0..30 {
+        let src = format!("pub fn f{i}() {{ f{}(); }}\n", (i + 1) % 30);
+        fs::write(root.join(format!("m{i}.rs")), src).unwrap();
     }
+    assert!(cli(root, &["build", "."]).0);
+    let mut writer = Client::start(root);
+    writer.initialize();
+    let mut reader = Client::start(root);
+    reader.initialize();
+
+    thread::scope(|s| {
+        s.spawn(|| {
+            for n in 0..EDITS {
+                let src = format!("pub fn f0() {{ f1(); }}\npub fn edit{n}() {{ f0(); }}\n");
+                fs::write(root.join("m0.rs"), src).unwrap();
+                thread::sleep(Duration::from_millis(200));
+            }
+        });
+        for args in [["build", "."], ["query", "f5"]] {
+            s.spawn(move || {
+                for _ in 0..EDITS {
+                    let (ok, out, err) = cli(root, &args);
+                    assert!(ok && err.is_empty(), "{args:?}: {err}");
+                    assert!(args[0] == "build" || out.contains("pub fn f6()"), "{out}");
+                }
+            });
+        }
+    });
+
+    let last = format!("edit{}", EDITS - 1);
+    for client in [&mut writer, &mut reader] {
+        client.wait_for(&last);
+    }
+    let (_, out, _) = cli(root, &["build", "."]);
+    assert!(
+        out.contains("0 files ahead"),
+        "the writer saved every edit: {out}"
+    );
+    let (ok, _, err) = cli(root, &["enrich", "."]);
+    assert!(!ok && err.contains("stop it first"), "{err}");
+
+    // Killed in the middle of its session, the writer leaves a usable index.
+    drop(writer);
+    let (ok, out, err) = cli(root, &["build", "."]);
+    assert!(ok && err.is_empty(), "{err}");
+    assert!(out.contains("0 files changed"), "{out}");
+    fs::write(root.join("m1.rs"), "pub fn after_kill() { f0(); }\n").unwrap();
+    reader.wait_for("after_kill");
+    assert!(cli(root, &["build", "."]).1.contains("1 files changed"));
+
+    let edges = |g: &CodeGraph| {
+        let graph = g.graph();
+        let mut all: Vec<_> = graph
+            .edge_indices()
+            .filter_map(|e| {
+                let (a, b) = graph.edge_endpoints(e)?;
+                Some(g.edge_id((a, b, graph[e])))
+            })
+            .collect();
+        all.sort();
+        all
+    };
+    let stored = GraphStore::open_or_create(&GraphStore::default_path(root))
+        .unwrap()
+        .load_graph()
+        .unwrap()
+        .unwrap();
+    let cold = CodeGraph::build(&scan(root).unwrap().files);
+    assert_eq!(edges(&stored), edges(&cold));
 }

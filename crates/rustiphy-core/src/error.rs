@@ -16,6 +16,8 @@ pub enum CoreError {
     Minified { path: PathBuf },
     #[error("{path}: tree-sitter could not parse the file")]
     Parse { path: PathBuf },
+    #[error("the index is open in another rustiphy process, which is its only writer")]
+    ReadOnly,
     #[error("index store: {0}")]
     Store(Box<redb::Error>),
     #[error("index record encoding: {0}")]

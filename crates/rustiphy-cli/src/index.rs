@@ -20,6 +20,19 @@ pub fn repo_name(root: &Path) -> String {
     )
 }
 
+/// The index, for commands that must write to it.
+pub fn open_writable(root: &Path) -> Result<GraphStore> {
+    let db = GraphStore::default_path(root);
+    let store =
+        GraphStore::open_or_create(&db).with_context(|| format!("cannot open {}", db.display()))?;
+    anyhow::ensure!(
+        store.is_writable(),
+        "{} belongs to another rustiphy process (`mcp` or `watch`), stop it first",
+        db.display()
+    );
+    Ok(store)
+}
+
 /// The stored index refreshed against disk, with its store, or a graph built
 /// in memory when there is no index. Never creates an index, but an existing
 /// one that is outdated or unreadable is rebuilt in place.
@@ -34,12 +47,15 @@ pub fn load(root: &Path) -> Result<(CodeGraph, Option<GraphStore>)> {
                     }
                     return Ok((g, Some(store)));
                 }
-                let scan = scan(root)?;
-                let g = CodeGraph::build(&scan.files);
-                store.save_full_graph(&g, root)?;
-                return Ok((g, Some(store)));
+                // Without a graph, a reader falls through to an in-memory build:
+                // the owner is still writing its first index, or uses another schema.
+                if store.is_writable() {
+                    let scan = scan(root)?;
+                    let g = CodeGraph::build(&scan.files);
+                    store.save_full_graph(&g, root)?;
+                    return Ok((g, Some(store)));
+                }
             }
-            // Usually `rustiphy watch` holding the lock.
             Err(e) => eprintln!("[rustiphy] index unavailable ({e}), building in memory"),
         }
     }

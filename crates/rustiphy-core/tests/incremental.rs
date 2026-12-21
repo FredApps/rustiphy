@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use petgraph::visit::{EdgeRef, IntoEdgeReferences};
-use rustiphy_core::{CodeGraph, EdgeId, GraphStore, Node, reconcile, scan, sync_paths};
+use rustiphy_core::{CodeGraph, CoreError, EdgeId, GraphStore, Node, reconcile, scan, sync_paths};
 
 type Snapshot = (Vec<Node>, Vec<EdgeId>, Vec<(String, u32)>);
 
@@ -518,4 +518,43 @@ fn constant_macro_and_value_changes_match_cold_build() {
         g.update_file(root, rel).unwrap();
         assert_eq!(snapshot(&g), snapshot(&cold(root)), "after {rel}: {src:?}");
     }
+}
+
+#[test]
+fn second_handle_reads_and_follows_the_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (mut g, writer) = indexed(root);
+    let reader = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
+    assert!(writer.is_writable() && !reader.is_writable());
+    assert_eq!(
+        snapshot(&reader.load_graph().unwrap().unwrap()),
+        snapshot(&g)
+    );
+
+    write(root, "c.rs", "pub fn c() { a(); }");
+    // The reader catches up with the disk in memory and leaves the index alone.
+    let mut ahead = reader.load_graph().unwrap().unwrap();
+    let report = reconcile(&mut ahead, Some(&reader), root).unwrap();
+    assert_eq!(report.changed.len(), 1);
+    assert_eq!(snapshot(&ahead), snapshot(&cold(root)));
+    assert_eq!(
+        snapshot(&reader.load_graph().unwrap().unwrap()),
+        snapshot(&g)
+    );
+    assert!(matches!(
+        reader.save_full_graph(&ahead, root),
+        Err(CoreError::ReadOnly)
+    ));
+
+    reconcile(&mut g, Some(&writer), root).unwrap();
+    assert_eq!(
+        snapshot(&reader.load_graph().unwrap().unwrap()),
+        snapshot(&cold(root))
+    );
+
+    // A reader does not keep the next process from writing.
+    drop(writer);
+    let next = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
+    assert!(next.is_writable());
 }

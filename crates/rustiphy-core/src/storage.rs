@@ -1,17 +1,18 @@
 //! Persistent index in redb: one file holding files, nodes and the semantic
 //! summary cache. Edges are not stored: loading re-resolves each file's refs,
-//! which takes milliseconds and halves the file. redb locks the file, so open
-//! it once per process.
+//! which takes milliseconds and halves the file. The first process to open the
+//! file writes to it; the others read it and follow its commits.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rayon::prelude::*;
 use redb::{
-    Database, DatabaseError, Durability, ReadableDatabase, ReadableTable, StorageError,
-    TableDefinition,
+    Builder, ConcurrencyMode, Database, DatabaseError, ReadOnlyDatabase, ReadTransaction,
+    ReadableDatabase, ReadableTable, StorageError, TableDefinition, TableError, WriteTransaction,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,10 @@ const NODES: TableDefinition<&str, &[u8]> = TableDefinition::new("nodes");
 /// blake3 of a symbol or community -> one-sentence summary. A summary stays
 /// valid as long as the content hash it is keyed by does.
 pub const SEMANTIC_CACHE: TableDefinition<&[u8; 32], &str> = TableDefinition::new("semantic_cache");
+
+/// How long to wait for a process that is creating or closing the index.
+const OPEN_TIMEOUT: Duration = Duration::from_millis(500);
+const OPEN_RETRY: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Serialize, Deserialize)]
 struct FileRecord {
@@ -60,8 +65,13 @@ struct NodeData {
     community_id: u32,
 }
 
+enum Handle {
+    Writer(Database),
+    Reader(ReadOnlyDatabase),
+}
+
 pub struct GraphStore {
-    db: Database,
+    db: Handle,
 }
 
 impl GraphStore {
@@ -70,14 +80,40 @@ impl GraphStore {
         root.join(".rustiphy").join("index.redb")
     }
 
+    /// Opens the index for writing, or read-only when another process writes to it.
     pub fn open_or_create(db_path: &Path) -> Result<Self, CoreError> {
+        let deadline = Instant::now() + OPEN_TIMEOUT;
+        loop {
+            match Self::open_writer(db_path) {
+                Err(CoreError::Store(e)) if matches!(*e, redb::Error::DatabaseAlreadyOpen) => {}
+                opened => return opened,
+            }
+            match Self::open_reader(db_path) {
+                Ok(store) => return Ok(store),
+                // The writer may still be creating or closing the file.
+                Err(_) if Instant::now() < deadline => thread::sleep(OPEN_RETRY),
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn open_reader(db_path: &Path) -> Result<Self, CoreError> {
+        let db = builder().open_read_only(db_path)?;
+        let txn = db.begin_read()?;
+        txn.open_table(META)?;
+        Ok(Self {
+            db: Handle::Reader(db),
+        })
+    }
+
+    fn open_writer(db_path: &Path) -> Result<Self, CoreError> {
         if let Some(dir) = db_path.parent() {
             fs::create_dir_all(dir).map_err(|source| CoreError::Io {
                 path: dir.to_path_buf(),
                 source,
             })?;
         }
-        let db = match Database::create(db_path) {
+        let db = match builder().create(db_path) {
             Ok(db) => db,
             // The index is a cache: an unreadable or older-format file is set aside and rebuilt.
             Err(DatabaseError::Storage(StorageError::Io(e)))
@@ -91,18 +127,47 @@ impl GraphStore {
             ) => recreate(db_path)?,
             Err(e) => return Err(e.into()),
         };
-        let txn = db.begin_write()?;
-        txn.open_table(META)?;
-        txn.open_table(FILES)?;
-        txn.open_table(NODES)?;
-        txn.open_table(SEMANTIC_CACHE)?;
-        txn.commit()?;
-        Ok(Self { db })
+        // Every commit waits for the disk, so an existing index is opened without one.
+        let created = match db.begin_read()?.open_table(META) {
+            Ok(_) => false,
+            Err(TableError::TableDoesNotExist(_)) => true,
+            Err(e) => return Err(e.into()),
+        };
+        if created {
+            let txn = db.begin_write()?;
+            txn.open_table(META)?;
+            txn.open_table(FILES)?;
+            txn.open_table(NODES)?;
+            txn.open_table(SEMANTIC_CACHE)?;
+            txn.commit()?;
+        }
+        Ok(Self {
+            db: Handle::Writer(db),
+        })
+    }
+
+    /// False when another process owns the index: this handle only reads it.
+    pub fn is_writable(&self) -> bool {
+        matches!(self.db, Handle::Writer(_))
+    }
+
+    fn read(&self) -> Result<ReadTransaction, CoreError> {
+        Ok(match &self.db {
+            Handle::Writer(db) => db.begin_read()?,
+            Handle::Reader(db) => db.begin_read()?,
+        })
+    }
+
+    fn write(&self) -> Result<WriteTransaction, CoreError> {
+        match &self.db {
+            Handle::Writer(db) => Ok(db.begin_write()?),
+            Handle::Reader(_) => Err(CoreError::ReadOnly),
+        }
     }
 
     /// Replaces the whole index in one durable transaction.
     pub fn save_full_graph(&self, g: &CodeGraph, root: &Path) -> Result<(), CoreError> {
-        let txn = self.db.begin_write()?;
+        let txn = self.write()?;
         for table in [FILES, NODES] {
             txn.delete_table(table)?;
         }
@@ -136,9 +201,7 @@ impl GraphStore {
         if st.is_unchanged() {
             return Ok(());
         }
-        let mut txn = self.db.begin_write()?;
-        // Skips fsync: a lost commit is harmless since startup re-hashes every file.
-        txn.set_durability(Durability::None)?;
+        let txn = self.write()?;
         {
             let mut files = txn.open_table(FILES)?;
             for path in &st.delta.files {
@@ -167,13 +230,13 @@ impl GraphStore {
 
     /// A META value, such as `semantic_model`.
     pub fn meta(&self, key: &str) -> Result<Option<String>, CoreError> {
-        let txn = self.db.begin_read()?;
+        let txn = self.read()?;
         let table = txn.open_table(META)?;
         Ok(table.get(key)?.map(|v| v.value().to_owned()))
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<(), CoreError> {
-        let txn = self.db.begin_write()?;
+        let txn = self.write()?;
         txn.open_table(META)?.insert(key, value)?;
         txn.commit()?;
         Ok(())
@@ -181,7 +244,7 @@ impl GraphStore {
 
     /// Cached summaries for the given content hashes; missing keys are absent.
     pub fn semantic_get(&self, keys: &[[u8; 32]]) -> Result<HashMap<[u8; 32], String>, CoreError> {
-        let txn = self.db.begin_read()?;
+        let txn = self.read()?;
         let table = txn.open_table(SEMANTIC_CACHE)?;
         let mut out = HashMap::new();
         for key in keys {
@@ -197,7 +260,7 @@ impl GraphStore {
         if entries.is_empty() {
             return Ok(());
         }
-        let txn = self.db.begin_write()?;
+        let txn = self.write()?;
         {
             let mut table = txn.open_table(SEMANTIC_CACHE)?;
             for (key, summary) in entries {
@@ -208,18 +271,10 @@ impl GraphStore {
         Ok(())
     }
 
-    /// Makes every previous commit durable.
-    pub fn flush(&self) -> Result<(), CoreError> {
-        let mut txn = self.db.begin_write()?;
-        txn.set_durability(Durability::Immediate)?;
-        txn.commit()?;
-        Ok(())
-    }
-
     /// Rebuilds the in-memory graph without parsing (refs are re-resolved).
     /// `None` when no complete index of the current schema exists.
     pub fn load_graph(&self) -> Result<Option<CodeGraph>, CoreError> {
-        let txn = self.db.begin_read()?;
+        let txn = self.read()?;
         let meta = txn.open_table(META)?;
         if meta
             .get("schema_version")?
@@ -288,6 +343,12 @@ impl GraphStore {
     }
 }
 
+fn builder() -> Builder {
+    let mut builder = Builder::new();
+    builder.set_concurrency_mode(ConcurrencyMode::SingleWriter);
+    builder
+}
+
 /// Moves an unusable index to `index.redb.old` and starts a new one.
 fn recreate(db_path: &Path) -> Result<Database, CoreError> {
     let stale = db_path.with_extension("redb.old");
@@ -295,7 +356,7 @@ fn recreate(db_path: &Path) -> Result<Database, CoreError> {
         path: stale,
         source,
     })?;
-    Ok(Database::create(db_path)?)
+    Ok(builder().create(db_path)?)
 }
 
 fn file_record(g: &CodeGraph, path: &str) -> Option<FileRecord> {
@@ -390,7 +451,7 @@ mod tests {
         let loaded = store.load_graph().unwrap().expect("current schema loads");
         assert_eq!(dump(&loaded), dump(&g));
 
-        let txn = store.db.begin_write().unwrap();
+        let txn = store.write().unwrap();
         txn.open_table(META)
             .unwrap()
             .insert("schema_version", "1")
@@ -406,7 +467,7 @@ mod tests {
         let g = CodeGraph::build(&[facts]);
         let store = GraphStore::open_or_create(&dir.path().join("index.redb")).unwrap();
         store.save_full_graph(&g, dir.path()).unwrap();
-        let txn = store.db.begin_write().unwrap();
+        let txn = store.write().unwrap();
         txn.open_table(FILES)
             .unwrap()
             .insert("a.rs", [0xffu8; 4].as_slice())

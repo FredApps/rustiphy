@@ -1,6 +1,6 @@
 //! `rustiphy build` and `rustiphy enrich`: the persisted index, plus optional local LLM summaries.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
@@ -9,7 +9,7 @@ use rustiphy_core::scan::scan;
 use rustiphy_core::{CodeGraph, GraphStore, reconcile};
 use rustiphy_llm::{LlmConfig, enrich};
 
-use crate::index::repo_root;
+use crate::index::{open_writable, repo_root};
 
 /// LLM settings; unset flags fall back to `RUSTIPHY_LLM_*` variables, then local defaults.
 #[derive(Args)]
@@ -43,12 +43,25 @@ impl LlmArgs {
 pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
     let root = repo_root(path)?;
     let started = Instant::now();
-    let store = open(&root)?;
+    let db = GraphStore::default_path(&root);
+    // Summaries must be stored; a plain refresh is the owner's job when there is one.
+    let store = if semantic {
+        open_writable(&root)?
+    } else {
+        GraphStore::open_or_create(&db).with_context(|| format!("cannot open {}", db.display()))?
+    };
     let mut g = match store.load_graph()? {
         Some(mut g) => {
             let report = reconcile(&mut g, Some(&store), &root)?;
             for e in &report.errors {
                 eprintln!("[build] skipped: {e}");
+            }
+            if !store.is_writable() {
+                println!(
+                    "[build] index kept by another rustiphy process, {} files ahead of it",
+                    report.changed.len()
+                );
+                return Ok(());
             }
             println!(
                 "[build] index up to date ({} files changed) in {:.1} ms",
@@ -58,6 +71,11 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
             g
         }
         None => {
+            anyhow::ensure!(
+                store.is_writable(),
+                "another rustiphy process is creating {}, or uses another version of it",
+                db.display()
+            );
             let scan = scan(&root)?;
             for e in &scan.errors {
                 eprintln!("[build] skipped: {e}");
@@ -83,21 +101,11 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
 /// Summarizes an existing index without rebuilding it.
 pub async fn enrich_index(path: &Path, llm: &LlmArgs) -> Result<()> {
     let root = repo_root(path)?;
-    let store = open(&root)?;
+    let store = open_writable(&root)?;
     let mut g = store
         .load_graph()?
         .with_context(|| format!("no index in {}, run `rustiphy build` first", root.display()))?;
     summarize(&mut g, &root, &store, &llm.config()).await
-}
-
-fn open(root: &Path) -> Result<GraphStore> {
-    let db: PathBuf = GraphStore::default_path(root);
-    GraphStore::open_or_create(&db).with_context(|| {
-        format!(
-            "cannot open {} (is `rustiphy watch` running?)",
-            db.display()
-        )
-    })
 }
 
 /// Reconciles the graph with the disk first (inside `enrich`), then summarizes.
