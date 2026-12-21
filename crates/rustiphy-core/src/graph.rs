@@ -28,6 +28,129 @@ pub type EdgeId = (String, EdgeKind, String);
 /// Names with at least this many candidates get a lazily built index.
 const NAME_INDEX_MIN: usize = 32;
 
+/// Rust methods found on most std types, sorted. Called on an untyped receiver
+/// they almost never mean a repository symbol that shares the name.
+const RUST_STD_METHODS: &[&str] = &[
+    "all",
+    "and_then",
+    "any",
+    "append",
+    "as_bytes",
+    "as_deref",
+    "as_mut",
+    "as_ref",
+    "as_slice",
+    "as_str",
+    "borrow",
+    "borrow_mut",
+    "bytes",
+    "chain",
+    "chars",
+    "chunks",
+    "clear",
+    "clone",
+    "cloned",
+    "cmp",
+    "collect",
+    "contains",
+    "contains_key",
+    "copied",
+    "count",
+    "dedup",
+    "drain",
+    "ends_with",
+    "entry",
+    "enumerate",
+    "eq",
+    "err",
+    "expect",
+    "extend",
+    "filter",
+    "filter_map",
+    "find",
+    "first",
+    "flat_map",
+    "flatten",
+    "flush",
+    "fmt",
+    "fold",
+    "for_each",
+    "get",
+    "get_mut",
+    "get_or_insert_with",
+    "hash",
+    "insert",
+    "into",
+    "into_iter",
+    "is_empty",
+    "is_err",
+    "is_none",
+    "is_ok",
+    "is_some",
+    "iter",
+    "iter_mut",
+    "join",
+    "keys",
+    "last",
+    "len",
+    "lines",
+    "lock",
+    "map",
+    "map_err",
+    "map_or",
+    "map_or_else",
+    "max",
+    "min",
+    "next",
+    "ok",
+    "ok_or",
+    "ok_or_else",
+    "or_default",
+    "or_else",
+    "or_insert",
+    "parse",
+    "partial_cmp",
+    "peek",
+    "pop",
+    "position",
+    "push",
+    "push_str",
+    "read",
+    "recv",
+    "remove",
+    "replace",
+    "resize",
+    "retain",
+    "rev",
+    "send",
+    "skip",
+    "sort",
+    "sort_by",
+    "sort_by_key",
+    "split",
+    "starts_with",
+    "sum",
+    "swap",
+    "take",
+    "to_lowercase",
+    "to_owned",
+    "to_string",
+    "to_vec",
+    "trim",
+    "truncate",
+    "try_from",
+    "try_into",
+    "unwrap",
+    "unwrap_or",
+    "unwrap_or_default",
+    "unwrap_or_else",
+    "values",
+    "windows",
+    "with_capacity",
+    "write",
+    "zip",
+];
+
 #[derive(Debug, Clone)]
 pub(crate) struct FileState {
     pub(crate) lang: Lang,
@@ -574,6 +697,7 @@ fn free_flags(f: &FileFacts) -> Vec<bool> {
 
 /// What one file can see while resolving its refs.
 struct FileCtx<'g> {
+    lang: Lang,
     local: HashMap<&'g str, Vec<NodeIndex>>,
     /// Local names plus imported names and modules: receivers named after
     /// these are types or modules, not untyped locals.
@@ -596,6 +720,7 @@ impl<'g> Resolver<'g, '_> {
             .map(|&(p, c)| (state.nodes[p], state.nodes[c], EdgeKind::Contains))
             .collect();
         let mut ctx = FileCtx {
+            lang: state.lang,
             local: HashMap::new(),
             known: HashSet::new(),
             imported: BTreeSet::new(),
@@ -669,7 +794,8 @@ impl<'g> Resolver<'g, '_> {
     /// Resolution order: a trusted qualifier (path, `self`, or a known
     /// receiver) picks among hinted candidates; otherwise the caller's file,
     /// then imported files; repo-wide unique matches only where `global` allows
-    /// and never for untyped receivers. Ambiguity yields no edge.
+    /// and never for untyped receivers. Ambiguity yields no edge, and so does a
+    /// std method name on an untyped Rust receiver.
     fn resolve(
         &mut self,
         target: &str,
@@ -680,7 +806,16 @@ impl<'g> Resolver<'g, '_> {
         global: &dyn Fn(NodeIndex) -> bool,
     ) -> Option<NodeIndex> {
         let g = self.g;
-        let ok = |i: &NodeIndex| accept(g.graph[*i].kind);
+        let trusted = hint.filter(|h| !member || ctx.known.contains(h));
+        // Rust has no `value.free_function()`. Elsewhere the receiver may be an aliased module.
+        let guessed = member && trusted.is_none() && ctx.lang == Lang::Rust;
+        if guessed && RUST_STD_METHODS.binary_search(&target).is_ok() {
+            return None;
+        }
+        let ok = |i: &NodeIndex| {
+            let kind = g.graph[*i].kind;
+            accept(kind) && !(guessed && kind == NodeKind::Function)
+        };
         let local: Vec<NodeIndex> = ctx
             .local
             .get(target)
@@ -689,7 +824,7 @@ impl<'g> Resolver<'g, '_> {
             .copied()
             .filter(ok)
             .collect();
-        if let Some(h) = hint.filter(|h| !member || ctx.known.contains(h)) {
+        if let Some(h) = trusted {
             let hinted: Vec<NodeIndex> = self.hinted(target, h).into_iter().filter(ok).collect();
             return match hinted.as_slice() {
                 [one] => Some(*one),
@@ -931,6 +1066,46 @@ mod tests {
             edges(&g, EdgeKind::Calls),
             [pair("a.rs#A::go", "a.rs#A::step")]
         );
+    }
+
+    #[test]
+    fn std_method_names_are_not_guessed() {
+        let g = build(&[
+            (
+                "a.rs",
+                "pub struct A; impl Clone for A { fn clone(&self) -> A { A } }\n\
+                 impl A { pub fn len(&self) -> usize { 0 } pub fn save(&self) {} }\n\
+                 fn decode() { fn gather() {} gather(); }",
+            ),
+            (
+                "b.rs",
+                "use crate::a::A;\nfn run(x: X) { x.clone(); x.items.len(); x.gather(); x.save(); }",
+            ),
+        ]);
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [
+                pair("a.rs#decode", "a.rs#decode::gather"),
+                pair("b.rs#run", "a.rs#A::save"),
+            ]
+        );
+    }
+
+    #[test]
+    fn self_len_still_resolves() {
+        let g = build(&[(
+            "a.rs",
+            "struct A; impl A { fn len(&self) -> usize { 0 } fn go(&self) { self.len(); A::len(self); } }",
+        )]);
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [pair("a.rs#A::go", "a.rs#A::len")]
+        );
+    }
+
+    #[test]
+    fn std_method_list_is_sorted() {
+        assert!(RUST_STD_METHODS.is_sorted());
     }
 
     #[test]

@@ -23,8 +23,8 @@ use crate::lang::Lang;
 use crate::model::{Node, NodeKind};
 use crate::scan::Stamp;
 
-/// Bump when a record layout changes; older indexes are then rebuilt.
-pub const SCHEMA_VERSION: &str = "3";
+/// Bump when a record layout or the resolution rules change; older indexes are then rebuilt.
+pub const SCHEMA_VERSION: &str = "4";
 
 const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const FILES: TableDefinition<&str, &[u8]> = TableDefinition::new("files");
