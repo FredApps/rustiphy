@@ -296,12 +296,12 @@ fn resolve_seed(g: &CodeGraph, seed: &str) -> Vec<NodeIndex> {
     fuzzy(&|id: &str| id.contains(&needle))
 }
 
-/// Calls and type relations say more about behavior than imports, and
+/// Calls and type relations say more about behavior than imports and uses, and
 /// containment says the least.
 fn edge_rank(kind: EdgeKind) -> u8 {
     match kind {
         EdgeKind::Calls | EdgeKind::Implements | EdgeKind::Inherits => 0,
-        EdgeKind::Imports => 1,
+        EdgeKind::Imports | EdgeKind::Uses => 1,
         EdgeKind::Contains => 2,
     }
 }

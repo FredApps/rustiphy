@@ -89,6 +89,8 @@ pub fn kind_label(kind: NodeKind) -> &'static str {
         NodeKind::Trait => "trait",
         NodeKind::Interface => "iface",
         NodeKind::Type => "type",
+        NodeKind::Const => "const",
+        NodeKind::Macro => "macro",
     }
 }
 

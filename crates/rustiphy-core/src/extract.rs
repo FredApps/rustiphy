@@ -9,6 +9,7 @@ use crate::imports::{self, Bindings, Export, Imports};
 use crate::lang::Lang;
 use crate::model::{EdgeKind, Node, NodeKind};
 use crate::scan::Stamp;
+use crate::values::{Frame, Values, is_constant_name};
 
 const MAX_SIGNATURE_CHARS: usize = 240;
 
@@ -50,10 +51,11 @@ pub struct FileFacts {
     pub stamp: Option<Stamp>,
 }
 
-struct Target {
-    name: String,
-    hint: Option<String>,
-    member: bool,
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Target {
+    pub(crate) name: String,
+    pub(crate) hint: Option<String>,
+    pub(crate) member: bool,
 }
 
 impl Target {
@@ -88,8 +90,11 @@ pub(crate) struct Scope {
     pub(crate) node: usize,
     prefix: String,
     /// Enclosing type name, substituted for `self`/`this` receivers.
-    owner: Option<String>,
+    pub(crate) owner: Option<String>,
     in_type: bool,
+    /// Inside a function body, where names are variables.
+    pub(crate) local: bool,
+    pub(crate) parent: Option<usize>,
 }
 
 /// Extracts definitions and references from `src`. `path` must be the
@@ -123,19 +128,24 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
         prefix: String::new(),
         owner: None,
         in_type: false,
+        local: false,
+        parent: None,
     }];
     // Single cursor walk in preorder, no recursion (minified JS nests deeply).
-    // `depth_scope[d]` is the scope of the nodes at depth `d` on the current path.
+    // `frames` holds the ancestors of the current node.
     let mut cursor = tree.walk();
-    let mut depth_scope = vec![0usize];
+    let mut frames: Vec<Frame> = Vec::new();
+    let mut values = Values::default();
 
     loop {
         let n = cursor.node();
-        let s = *depth_scope.last().expect("root scope");
+        let s = frames.last().map_or(0, |f| f.scope);
+        let at = cursor.field_name();
         let mut inner = s;
         let mut descend = true;
         let item = if n.is_named() {
-            classify(lang, n, src, path, &scopes[s])
+            values.visit(lang, n, at, &frames, src, &scopes[s]);
+            classify(lang, n, src, path, &scopes[s], &frames)
         } else {
             None
         };
@@ -182,11 +192,14 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
                 } else {
                     parent.owner.clone()
                 };
+                let local = parent.local || matches!(kind, NodeKind::Function | NodeKind::Method);
                 scopes.push(Scope {
                     node: idx,
                     prefix: qualified,
                     owner,
                     in_type: kind.is_type_scope(),
+                    local,
+                    parent: Some(s),
                 });
                 inner = scopes.len() - 1;
             }
@@ -206,6 +219,8 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
                     prefix: join(&parent.prefix, sep, &ty),
                     owner: Some(ty),
                     in_type: true,
+                    local: parent.local,
+                    parent: Some(s),
                 });
                 inner = scopes.len() - 1;
             }
@@ -225,18 +240,28 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
             None => {}
         }
         if descend && cursor.goto_first_child() {
-            depth_scope.push(inner);
+            frames.push(Frame {
+                scope: inner,
+                node: n,
+                field: at,
+            });
             continue;
         }
         while !cursor.goto_next_sibling() {
             if !cursor.goto_parent() {
+                let found = values.finish(&scopes);
+                facts.refs.extend(
+                    found.map(|(s, kind, t)| t.into_ref(RefSource::Local(scopes[s].node), kind)),
+                );
                 bindings.apply(lang, &facts.nodes, &mut facts.refs);
+                // `f(user.name)` reads a property unless `user` is an import.
+                facts.refs.retain(|r| r.kind != EdgeKind::Uses || !r.member);
                 imports::link_exports(&bindings, &mut facts.exports);
                 facts.exports.sort();
                 facts.exports.dedup();
                 return Some(facts);
             }
-            depth_scope.pop();
+            frames.pop();
         }
     }
 }
@@ -300,18 +325,36 @@ fn def(kind: NodeKind, n: Ts, src: &str) -> Option<Item> {
     })
 }
 
-fn classify(lang: Lang, n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
+/// A constant. Its value is part of the signature when it fits on one line.
+fn constant(n: Ts, name: &str, value: Option<Ts>) -> Option<Item> {
+    let one_line = n.start_position().row == n.end_position().row;
+    Some(Item::Def {
+        kind: NodeKind::Const,
+        name: name.to_owned(),
+        body_start: value.filter(|_| !one_line).map(|v| v.start_byte()),
+        heritage: Vec::new(),
+    })
+}
+
+fn classify(
+    lang: Lang,
+    n: Ts,
+    src: &str,
+    path: &str,
+    scope: &Scope,
+    frames: &[Frame],
+) -> Option<Item> {
     match lang {
         Lang::Rust => rust(n, src, scope),
-        Lang::Python => python(n, src, path, scope),
-        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js(n, src, path, scope),
+        Lang::Python => python(n, src, path, scope, frames),
+        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js(n, src, path, scope, frames),
     }
 }
 
 /// Name and receiver hint of a callee, base class or trait expression.
-fn target_of(f: Ts, src: &str, scope: &Scope) -> Option<Target> {
+pub(crate) fn target_of(f: Ts, src: &str, scope: &Scope) -> Option<Target> {
     let (name, recv) = match f.kind() {
-        "identifier" | "type_identifier" => (f, None),
+        "identifier" | "type_identifier" | "shorthand_property_identifier" => (f, None),
         "field_expression" => (field(f, "field")?, field(f, "value")),
         "attribute" => (field(f, "attribute")?, field(f, "object")),
         "member_expression" => (field(f, "property")?, field(f, "object")),
@@ -371,6 +414,27 @@ fn rust(n: Ts, src: &str, scope: &Scope) -> Option<Item> {
             let tr = field(n, "trait").and_then(|t| heritage_of(t, src, scope));
             return Some(Item::Impl { ty, tr });
         }
+        "const_item" | "static_item" => {
+            let name = text(field(n, "name")?, src);
+            // Function-local constants are details, and `const _` has no name.
+            if scope.local || name == "_" {
+                return None;
+            }
+            return constant(n, name, field(n, "value"));
+        }
+        "macro_definition" => {
+            return Some(Item::Def {
+                kind: NodeKind::Macro,
+                name: format!("{}!", text(field(n, "name")?, src)),
+                body_start: named_children(n).get(1).map(|rule| rule.start_byte()),
+                heritage: Vec::new(),
+            });
+        }
+        "macro_invocation" => {
+            let mut target = target_of(field(n, "macro")?, src, scope)?;
+            target.name.push('!');
+            return Some(Item::Call(target));
+        }
         "call_expression" => return target_of(field(n, "function")?, src, scope).map(Item::Call),
         "use_declaration" => return imports::rust(n, src, scope).map(Item::Imports),
         _ => return None,
@@ -378,7 +442,7 @@ fn rust(n: Ts, src: &str, scope: &Scope) -> Option<Item> {
     def(kind, n, src)
 }
 
-fn python(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
+fn python(n: Ts, src: &str, path: &str, scope: &Scope, frames: &[Frame]) -> Option<Item> {
     match n.kind() {
         "function_definition" => def(NodeKind::Function, n, src),
         "class_definition" => {
@@ -395,6 +459,13 @@ fn python(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
             Some(item)
         }
         "call" => target_of(field(n, "function")?, src, scope).map(Item::Call),
+        "assignment" if frames.len() == 2 => {
+            let left = field(n, "left").filter(|l| l.kind() == "identifier")?;
+            let name = text(left, src);
+            is_constant_name(name)
+                .then(|| constant(n, name, field(n, "right")))
+                .flatten()
+        }
         "import_statement" | "import_from_statement" => {
             imports::python(n, src, path, scope).map(Item::Imports)
         }
@@ -402,7 +473,7 @@ fn python(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
     }
 }
 
-fn js(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
+fn js(n: Ts, src: &str, path: &str, scope: &Scope, frames: &[Frame]) -> Option<Item> {
     let kind = match n.kind() {
         "function_declaration" | "generator_function_declaration" | "function_signature" => {
             NodeKind::Function
@@ -412,15 +483,25 @@ fn js(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
         "interface_declaration" => NodeKind::Interface,
         "enum_declaration" => NodeKind::Enum,
         "type_alias_declaration" => NodeKind::Type,
-        "variable_declarator" => {
+        "variable_declarator" | "public_field_definition" | "field_definition" => {
             let value = field(n, "value")?;
+            let name = field(n, "name").or_else(|| field(n, "property"))?;
+            let named = matches!(
+                name.kind(),
+                "identifier" | "property_identifier" | "private_property_identifier"
+            );
+            if !named {
+                return None;
+            }
             if !matches!(
                 value.kind(),
                 "arrow_function" | "function_expression" | "generator_function"
             ) {
-                return None;
+                let top = n.kind() == "variable_declarator" && is_top_level_const(frames, src);
+                return top
+                    .then(|| constant(n, text(name, src), Some(value)))
+                    .flatten();
             }
-            let name = field(n, "name").filter(|x| x.kind() == "identifier")?;
             return Some(Item::Def {
                 kind: NodeKind::Function,
                 name: text(name, src).to_owned(),
@@ -446,6 +527,17 @@ fn js(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
         body_start: field(n, "body").map(|b| b.start_byte()),
         heritage: js_heritage(n, src, scope),
     })
+}
+
+/// Whether the innermost frame is a `const` statement of the module itself.
+fn is_top_level_const(frames: &[Frame], src: &str) -> bool {
+    let Some((declaration, outer)) = frames.split_last() else {
+        return false;
+    };
+    text(declaration.node, src).starts_with("const")
+        && outer
+            .iter()
+            .all(|f| matches!(f.node.kind(), "program" | "export_statement"))
 }
 
 fn js_heritage(n: Ts, src: &str, scope: &Scope) -> Vec<(EdgeKind, Target)> {
@@ -572,6 +664,7 @@ fn helper() -> Result<(), io::Error> { println!("hi"); Ok(()) }
                 ("Foo::req".into(), "go", Some("Foo")),
                 ("Foo::req".into(), "make", Some("Foo")),
                 ("Foo::req".into(), "y", Some("x")),
+                ("helper".into(), "println!", None),
                 ("helper".into(), "Ok", None),
             ]
         );
@@ -752,6 +845,171 @@ const h = function () { g(); };
                 ("A.f".into(), "g", None),
                 ("g".into(), "A", None),
                 ("h".into(), "g", None),
+            ]
+        );
+    }
+
+    /// Calls and uses as `from kind target`, sorted.
+    fn links(f: &FileFacts) -> Vec<String> {
+        let mut out: Vec<String> = [EdgeKind::Calls, EdgeKind::Uses]
+            .into_iter()
+            .flat_map(|k| {
+                refs(f, k).into_iter().map(move |(from, to, hint)| {
+                    let hint = hint.map(|h| format!("{h}/")).unwrap_or_default();
+                    format!("{from} {} {hint}{to}", k.as_str())
+                })
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn rust_constants_macros_and_values() {
+        let f = run(
+            "r.rs",
+            r#"const LIMIT: u8 = 3;
+const _: () = ();
+static TABLE: [fn(); 1] = [
+    go,
+];
+macro_rules! wrap { ($a:expr) => { inner($a) }; }
+struct A;
+impl A { const NN: u8 = LIMIT; fn m(&self) { check!(self.k(1), a.b(2), x::y(3), Self::NN); } }
+#[cfg(all(test, unix))]
+fn t(id: u8) {
+    const HIDDEN: u8 = 1;
+    let run = 1;
+    wrap!(LIMIT);
+    each(load, util::save, Self::k, id, run, |z| f(z));
+    S { cb: load };
+    match id { LIMIT => {} other => f(other) }
+}
+"#,
+        );
+        use NodeKind::*;
+        assert_eq!(
+            defs(&f),
+            [
+                (Const, "LIMIT"),
+                (Const, "TABLE"),
+                (Macro, "wrap!"),
+                (Struct, "A"),
+                (Const, "A::NN"),
+                (Method, "A::m"),
+                (Function, "t"),
+            ]
+        );
+        assert_eq!(sig(&f, "LIMIT"), "const LIMIT: u8 = 3");
+        assert_eq!(sig(&f, "TABLE"), "static TABLE: [fn(); 1]");
+        assert_eq!(sig(&f, "wrap!"), "macro_rules! wrap");
+        assert_eq!(
+            links(&f),
+            [
+                "A::NN uses LIMIT",
+                "A::m calls A/k",
+                "A::m calls a/b",
+                "A::m calls check!",
+                "A::m calls x/y",
+                "A::m uses A/NN",
+                "TABLE uses go",
+                "t calls each",
+                "t calls f",
+                "t calls f",
+                "t calls wrap!",
+                "t uses LIMIT",
+                "t uses k",
+                "t uses load",
+                "t uses util/save",
+                "wrap! calls inner",
+            ]
+        );
+    }
+
+    #[test]
+    fn tsx_components_constants_and_values() {
+        let f = run(
+            "c.tsx",
+            r#"import * as Ui from "./ui";
+export const LIMIT = 3;
+const Memo = memo(function Inner() {
+  return 1;
+});
+const { a } = b;
+let count = 0;
+class K { static #n = 1; h = () => { this.g(); }; }
+export function Page({ onClose, items }) {
+  const Local = items.x;
+  const save = () => {};
+  on("x", handler, this.bound, user.name, onClose);
+  use({ load, k: LIMIT });
+  return <Ui.Card onClick={save} max={LIMIT}><Memo/><Local/><div/></Ui.Card>;
+}
+"#,
+        );
+        use NodeKind::*;
+        assert_eq!(
+            defs(&f),
+            [
+                (Const, "LIMIT"),
+                (Const, "Memo"),
+                (Class, "K"),
+                (Method, "K.h"),
+                (Function, "Page"),
+                (Function, "Page.save"),
+            ]
+        );
+        assert_eq!(sig(&f, "LIMIT"), "LIMIT = 3");
+        assert_eq!(sig(&f, "Memo"), "Memo");
+        assert_eq!(
+            links(&f),
+            [
+                "K.h calls K/g",
+                "Memo calls memo",
+                "Page calls Memo",
+                "Page calls on",
+                "Page calls ui/Card",
+                "Page calls use",
+                "Page uses LIMIT",
+                "Page uses bound",
+                "Page uses handler",
+                "Page uses load",
+                "Page uses save",
+            ]
+        );
+    }
+
+    #[test]
+    fn python_constants_and_values() {
+        let f = run(
+            "p.py",
+            "import util\nLIMIT = 3\nname = 1\n\
+             class C:\n    def m(self, cb, *rest):\n        LOCAL = 1\n        for x in rest:\n\
+             \x20           each(run, cb, x, key=load, n=LIMIT, m=LOCAL)\n\
+             \x20       Thread(target=self.go, args=util.work)\n\
+             @wraps\ndef f(): pass\n",
+        );
+        use NodeKind::*;
+        assert_eq!(
+            defs(&f),
+            [
+                (Const, "LIMIT"),
+                (Class, "C"),
+                (Method, "C.m"),
+                (Function, "f")
+            ]
+        );
+        assert_eq!(
+            links(&f),
+            [
+                "C.m calls Thread",
+                "C.m calls each",
+                "C.m uses C/go",
+                "C.m uses LIMIT",
+                "C.m uses load",
+                "C.m uses run",
+                "C.m uses util/work",
+                "p.py uses wraps",
             ]
         );
     }

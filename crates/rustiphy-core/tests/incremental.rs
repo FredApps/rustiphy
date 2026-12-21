@@ -487,3 +487,35 @@ fn reexport_changes_match_cold_build() {
         assert_eq!(snapshot(&g), snapshot(&cold(root)), "after {rel}: {src:?}");
     }
 }
+
+#[test]
+fn constant_macro_and_value_changes_match_cold_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let user = "use crate::a::{load, LIMIT};\nfn go() { each(load); each(LIMIT); shout!(); }";
+    write(root, "src/user.rs", user);
+    write(
+        root,
+        "src/a.rs",
+        "pub const LIMIT: u8 = 1;\npub fn load() {}",
+    );
+    write(root, "src/m.rs", "macro_rules! shout { () => {} }");
+    let mut g = cold(root);
+    for target in ["src/a.rs#LIMIT", "src/a.rs#load", "src/m.rs#shout!"] {
+        assert!(has_edge(&g, "src/user.rs#go", target), "{target}");
+    }
+    let steps = [
+        ("src/a.rs", "pub fn load() {}"),
+        ("src/a.rs", "pub static LIMIT: u8 = 2;"),
+        ("src/m.rs", "fn shout() {}"),
+        ("src/n.rs", "macro_rules! shout { () => {} }"),
+        ("src/m.rs", "macro_rules! shout { () => {} }"),
+        ("src/user.rs", "fn go(load: u8) { each(load); }"),
+        ("src/user.rs", user),
+    ];
+    for (rel, src) in steps {
+        write(root, rel, src);
+        g.update_file(root, rel).unwrap();
+        assert_eq!(snapshot(&g), snapshot(&cold(root)), "after {rel}: {src:?}");
+    }
+}

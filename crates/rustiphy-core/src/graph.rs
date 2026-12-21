@@ -771,7 +771,7 @@ fn free_flags(f: &FileFacts) -> Vec<bool> {
         .iter()
         .zip(&parent)
         .map(|(n, p)| {
-            n.kind == NodeKind::Function
+            matches!(n.kind, NodeKind::Function | NodeKind::Macro)
                 && p.is_some_and(|p| matches!(f.nodes[p].kind, NodeKind::File | NodeKind::Module))
         })
         .collect()
@@ -807,10 +807,15 @@ impl<'g> Resolver<'g, '_> {
             known: HashSet::new(),
             imported: BTreeSet::new(),
         };
-        for &ix in &state.nodes {
-            let name = g.graph[ix].name.as_str();
-            ctx.local.entry(name).or_default().push(ix);
-            ctx.known.insert(name);
+        let parents: HashSet<usize> = state.contains.iter().map(|&(p, _)| p).collect();
+        for (i, &ix) in state.nodes.iter().enumerate() {
+            let n = &g.graph[ix];
+            ctx.local.entry(&n.name).or_default().push(ix);
+            // `TABLE.get()` calls a method of the constant's type, which is unknown,
+            // unless the constant is an object holding its own methods.
+            if n.kind != NodeKind::Const || parents.contains(&i) {
+                ctx.known.insert(&n.name);
+            }
         }
         let (imports, others): (Vec<&RawRef>, Vec<&RawRef>) =
             state.refs.iter().partition(|r| r.kind == EdgeKind::Imports);
@@ -865,7 +870,8 @@ impl<'g> Resolver<'g, '_> {
                     self.resolve(ty, None, false, &ctx, &NodeKind::is_type_scope, &|_| false)
                 }
             };
-            if let Some(from) = from {
+            // A constant naming itself is its own definition.
+            if let Some(from) = from.filter(|&f| f != to || r.kind != EdgeKind::Uses) {
                 out.insert((from, to, r.kind));
             }
         }
@@ -902,8 +908,10 @@ impl<'g> Resolver<'g, '_> {
             EdgeKind::Imports => matches!(g.graph[i].kind, NodeKind::File | NodeKind::Module),
             _ => false,
         };
-        let accept = |k| r.kind.accepts(k);
         let hint = r.hint.as_deref();
+        // A bare name used as a value is never a method.
+        let bare_value = r.kind == EdgeKind::Uses && hint.is_none();
+        let accept = |k| r.kind.accepts(k) && !(bare_value && k == NodeKind::Method);
         self.resolve(&r.target, hint, r.member, ctx, &accept, &global)
     }
 
@@ -1558,6 +1566,70 @@ mod tests {
             ("n.rs", "use l::y;\nfn f() { y(); }"),
         ]);
         assert!(edges(&g, EdgeKind::Calls).is_empty());
+    }
+
+    #[test]
+    fn constants_macros_and_values_resolve() {
+        let g = build(&[
+            (
+                "src/a.rs",
+                "pub const LIMIT: u8 = 1;\npub fn load() {}\n\
+                 macro_rules! m { () => {} }\npub fn m() {}",
+            ),
+            (
+                "src/b.rs",
+                "use crate::a::{load as ld, LIMIT};\n\
+                 fn f() { each(ld); g(LIMIT); m!(); }\nfn h(ld: u8) { each(ld); }",
+            ),
+            (
+                "ui.tsx",
+                "export const Card = memo(() => 1);\nclass K { go() {} }\nexport function go() {}",
+            ),
+            (
+                "page.tsx",
+                "import { Card, go } from './ui';\nfunction P() { return <Card onClick={go} />; }",
+            ),
+        ]);
+        assert_eq!(
+            edges(&g, EdgeKind::Uses),
+            [
+                pair("page.tsx#P", "ui.tsx#go"),
+                pair("src/b.rs#f", "src/a.rs#LIMIT"),
+                pair("src/b.rs#f", "src/a.rs#load"),
+            ]
+        );
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [
+                pair("page.tsx#P", "ui.tsx#Card"),
+                pair("src/b.rs#f", "src/a.rs#m!"),
+            ]
+        );
+    }
+
+    #[test]
+    fn constant_receivers_are_untyped_unless_they_hold_methods() {
+        let g = build(&[
+            (
+                "src/t.rs",
+                "pub struct Table; impl Table { pub fn tune(&self) {} }",
+            ),
+            (
+                "src/u.rs",
+                "use crate::t::Table;\nstatic TUNED: Table = Table;\nfn f() { TUNED.tune(); }",
+            ),
+            (
+                "o.ts",
+                "const api = { load() {} };\nfunction load() {}\nfunction f() { api.load(); }",
+            ),
+        ]);
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [
+                pair("o.ts#f", "o.ts#api.load"),
+                pair("src/u.rs#f", "src/t.rs#Table::tune"),
+            ]
+        );
     }
 
     #[test]

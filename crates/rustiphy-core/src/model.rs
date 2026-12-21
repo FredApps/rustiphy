@@ -13,6 +13,9 @@ pub enum NodeKind {
     Trait,
     Interface,
     Type,
+    Const,
+    /// Named with its `!`, so it never mixes with a function of the same name.
+    Macro,
 }
 
 impl NodeKind {
@@ -33,6 +36,8 @@ pub enum EdgeKind {
     Imports,
     Implements,
     Inherits,
+    /// A function passed as a value, or a constant read.
+    Uses,
 }
 
 impl EdgeKind {
@@ -43,6 +48,7 @@ impl EdgeKind {
             Self::Imports => "imports",
             Self::Implements => "implements",
             Self::Inherits => "inherits",
+            Self::Uses => "uses",
         }
     }
 
@@ -51,9 +57,12 @@ impl EdgeKind {
         use NodeKind::*;
         match self {
             Self::Contains | Self::Imports => true,
-            Self::Calls => matches!(target, Function | Method | Class | Struct),
+            Self::Calls => {
+                matches!(target, Function | Method | Class | Struct | Const | Macro)
+            }
             Self::Implements => matches!(target, Trait | Interface | Class),
             Self::Inherits => matches!(target, Class | Interface | Struct | Trait),
+            Self::Uses => matches!(target, Function | Method | Const),
         }
     }
 }

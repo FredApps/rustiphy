@@ -123,7 +123,7 @@ struct SearchParams {
     )]
     query: String,
     #[schemars(
-        description = "Only this kind: fn, method, struct, class, enum, trait, iface, type, mod, file"
+        description = "Only this kind: fn, method, struct, class, enum, trait, iface, type, const, macro, mod, file"
     )]
     kind: Option<String>,
     #[schemars(description = "Maximum rows (default 20, at most 100)")]
@@ -278,7 +278,7 @@ impl RustiphyMcp {
     }
 
     #[tool(
-        description = "Who calls, imports or contains a symbol. Run before changing a signature or deleting code."
+        description = "Who calls, uses, imports or contains a symbol. Run before changing a signature or deleting code."
     )]
     async fn find_callers(
         &self,

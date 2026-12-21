@@ -10,6 +10,7 @@ pub mod model;
 pub mod scan;
 pub mod storage;
 pub mod sync;
+mod values;
 
 pub use error::CoreError;
 pub use extract::{FileFacts, RawRef, RefSource, extract};
