@@ -96,3 +96,17 @@ fn test_generated_files_are_excluded() {
     let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
     assert_eq!(rels, ["src/app.ts"]);
 }
+
+#[test]
+fn minified_bundles_are_skipped_whatever_their_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let line = "function a(b){return b}";
+    fs::write(root.join("index-D2taHmyB.js"), line.repeat(1000)).unwrap();
+    fs::write(root.join("large.js"), format!("{line}\n").repeat(1000)).unwrap();
+    fs::write(root.join("one_liner.js"), line.repeat(30)).unwrap();
+    let scan = scan(root).unwrap();
+    let paths: Vec<&str> = scan.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["large.js", "one_liner.js"]);
+    assert!(scan.errors[0].to_string().ends_with("minified bundle"));
+}

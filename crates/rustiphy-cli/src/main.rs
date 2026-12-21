@@ -29,6 +29,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Create or refresh the index in `.rustiphy/index.redb`.
+    #[command(visible_alias = "index")]
     Build {
         #[arg(default_value = ".")]
         path: PathBuf,

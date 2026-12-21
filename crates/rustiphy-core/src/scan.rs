@@ -35,6 +35,11 @@ pub const EXCLUDED_DIRS: &[&str] = &[
 /// Minified bundles and type declarations: generated, and costly in tokens for no insight.
 const GENERATED_SUFFIXES: &[&str] = &[".min.js", ".min.mjs", ".min.cjs", ".bundle.js", ".d.ts"];
 
+/// JavaScript above this size with lines this long on average is a bundle,
+/// whatever its name (`index-D2taHmyB.js`).
+const MINIFIED_MIN_BYTES: usize = 10 * 1024;
+const MINIFIED_AVG_LINE: usize = 500;
+
 /// A file's size and modification time, used to skip re-reading unchanged files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
@@ -170,7 +175,13 @@ fn walker(root: &Path, only: Option<String>) -> Walk {
         .build()
 }
 
-/// Reads a source file, rejecting files above [`MAX_FILE_BYTES`].
+fn is_minified(abs: &Path, bytes: &[u8]) -> bool {
+    Lang::from_path(abs) == Some(Lang::JavaScript)
+        && bytes.len() >= MINIFIED_MIN_BYTES
+        && bytes.len() / bytes.split(|&b| b == b'\n').count() >= MINIFIED_AVG_LINE
+}
+
+/// Reads a source file, rejecting files above [`MAX_FILE_BYTES`] and minified bundles.
 pub fn read_source(abs: &Path) -> Result<String, CoreError> {
     let io = |source| CoreError::Io {
         path: abs.to_path_buf(),
@@ -183,6 +194,11 @@ pub fn read_source(abs: &Path) -> Result<String, CoreError> {
         });
     }
     let bytes = fs::read(abs).map_err(io)?;
+    if is_minified(abs, &bytes) {
+        return Err(CoreError::Minified {
+            path: abs.to_path_buf(),
+        });
+    }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 

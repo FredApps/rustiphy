@@ -12,6 +12,8 @@ pub enum CoreError {
     Walk(#[from] ignore::Error),
     #[error("{path} skipped: larger than {limit} bytes")]
     TooLarge { path: PathBuf, limit: u64 },
+    #[error("{path} skipped: minified bundle")]
+    Minified { path: PathBuf },
     #[error("{path}: tree-sitter could not parse the file")]
     Parse { path: PathBuf },
     #[error("index store: {0}")]

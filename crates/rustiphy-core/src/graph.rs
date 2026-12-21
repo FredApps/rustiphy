@@ -304,7 +304,7 @@ impl CodeGraph {
 
     /// Brings `rel` in line with the file on disk under `root`: re-extracts it
     /// if its content hash changed, removes it if it is gone, excluded,
-    /// ignored or too large. Other files are never parsed.
+    /// ignored, minified or too large. Other files are never parsed.
     pub fn update_file(&mut self, root: &Path, rel: &str) -> Result<UpdateStats, CoreError> {
         let mut st = self.sync_file(root, rel)?;
         self.refresh_communities(&mut st);
@@ -331,7 +331,9 @@ impl CodeGraph {
         }
         let src = match scan::read_source(&abs) {
             Ok(src) => src,
-            Err(CoreError::TooLarge { .. }) => return Ok(self.drop_file(rel)),
+            Err(CoreError::TooLarge { .. } | CoreError::Minified { .. }) => {
+                return Ok(self.drop_file(rel));
+            }
             Err(CoreError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
                 return Ok(self.drop_file(rel));
             }

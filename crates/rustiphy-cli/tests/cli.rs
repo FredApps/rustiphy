@@ -42,6 +42,9 @@ fn semantic_commands_fall_back_when_llm_is_offline() {
     assert!(text(&build.stderr).contains("[semantic] no LLM server at http://127.0.0.1:1/v1"));
     assert!(dir.path().join(".rustiphy/index.redb").is_file());
 
+    let alias = rustiphy(&["index", root]);
+    assert!(text(&alias.stdout).contains("index up to date (0 files changed)"));
+
     let enrich = rustiphy(&["enrich", root, "--llm-url", OFFLINE]);
     assert!(enrich.status.success(), "{}", text(&enrich.stderr));
 
