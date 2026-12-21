@@ -6,19 +6,17 @@ Supported languages: **Rust**, **Python**, **JavaScript**, **TypeScript**, and *
 
 ## Why rustiphy? (Benchmarks)
 
-Measured on a real production repository (~400 files, 117 source files, 1,643 symbols, 4,349 edges) using the exact same `o200k` (`tiktoken`) tokenizer, code-only extraction, zero cloud LLM calls:
+`rustiphy` 0.1.0 against `graphify` 0.9.132, both run in the same session on the same Windows machine (single runs, except the rustiphy re-run: median of 5), code only, no LLM calls. Tokens are counted with `o200k`; each cell reads graphify / rustiphy.
 
-| Metric | `graphify` 0.9.108 | `rustiphy` 0.1.0 | Speedup / Savings |
+| Metric | kalyz-portal (153 files) | LLM-Surgeon (398 files) | mistral.rs (1,234 files) |
 | :--- | :--- | :--- | :--- |
-| **Full index build** | 11.0 s (8.9 s extract + 2.1 s cluster) | **0.20 s** (166 ms AST parse) | **~55x faster** |
-| **No-op incremental check** | 6.0 s (`update`) | **0.07 s** | **~85x faster** |
-| **Disk footprint** | 10.3 MB (~120 files) | **4.7 MB** (single `index.redb`) | **2.2x smaller** |
-| **Architecture overview** | 5,836 tokens (`GRAPH_REPORT.md`) | **1,187 tokens** (`get_architecture_map`) | **4.9x fewer tokens** |
-| **Targeted symbol slice** | 1,859 tokens (truncated: 82/170 nodes) | **1,015 tokens** (complete, untruncated) | **1.8x fewer tokens** |
-| **Full serialized graph** | 605,013 tokens (`graph.json`) | **98,434 tokens** | **6.1x fewer tokens** |
-| **Index freshness** | Manual `watch` process or git hooks | **Automatic** while MCP server runs | **Zero maintenance** |
+| Full index build | 6.0 s / **0.42 s** | 18.5 s / **0.50 s** | 156 s / **6.3 s** |
+| Re-run without changes | 2.4 s / **0.05 s** | 2.8 s / **0.15 s** | 5.2 s / **0.84 s** |
+| Index size on disk | 3.5 MB / **0.6 MB** | 38.9 MB / **4.5 MB** | 165 MB / **17.8 MB** |
+| Architecture overview, tokens | 5,307 / **900 max** | 26,351 / **900 max** | 65,536 / **900 max** |
+| Symbol query, average tokens | 1,722 / **876** | 1,146 / **762** | 1,221 / **889** |
 
-On larger workspaces (~370 files, 8,441 symbols, 24,448 edges), full indexing completes in **~0.33 s**, incremental file edits re-index in **0.35 ms to 2.6 ms**, and targeted context slices cut raw file reading costs by **up to 98.9%** (under 1,500 tokens per query).
+The overview compares `GRAPH_REPORT.md` with `get_architecture_map`. The query row averages the same 5 symbols per repository with default settings; `graphify` returned no node for 2 of the 5 on LLM-Surgeon and on mistral.rs, which lowers its average there.
 
 ## Install
 
@@ -32,14 +30,14 @@ cargo install rustiphy
 ### From GitHub (latest `main`)
 
 ```sh
-cargo install --git [https://github.com/truekiwwy/rustiphy]
+cargo install --git https://github.com/truekiwwy/rustiphy
 
 ```
 
 ### From local source
 
 ```sh
-git clone [https://github.com/truekiwwy/rustiphy.git]
+git clone https://github.com/truekiwwy/rustiphy.git
 cd rustiphy
 cargo install --path crates/rustiphy-cli
 
@@ -95,6 +93,12 @@ The MCP server exposes `get_architecture_map`, `search_symbols`, `get_context_sl
   line boundary with a note.
 - `search_symbols` takes `path` (path prefix) and `lang` (rust, python, ts, js, tsx or an
   extension) next to `kind` and `limit`.
+- `get_context_slice` and `find_callers` answer in a compact format: symbols grouped by
+  file, then edges as `from>to` or `to<from`. Pass `verbose: true` to `get_context_slice`
+  for one full row per symbol and edge, with communities.
+- A name shared by more than 5 symbols returns the list of ids to choose from.
+- Limits per call: `depth` 6, `limit` 100, `token_budget` 100 to 8000. Unknown parameters
+  are refused.
 
 ## Index and performance
 
@@ -102,7 +106,7 @@ The MCP server exposes `get_architecture_map`, `search_symbols`, `get_context_sl
   modification time changed (an edit made in the last 2 seconds is always re-hashed).
 - Skipped by default: `.git`, `target`, `node_modules`, `.venv`, `venv`, `__pycache__`,
   `dist`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.tox`, `.mypy_cache`, `.pytest_cache`,
-  anything in `.gitignore` or `.ignore`, minified bundles (`*.min.js`, `*.bundle.js`),
+  anything in `.gitignore` or `.ignore`, minified bundles (by name or by line length),
   `*.d.ts`, and files above 2 MiB.
 - An index with an older schema, an unreadable record, or a file written by an older redb
   is rebuilt automatically. An unreadable file is kept as `index.redb.old`. Summaries from
@@ -112,7 +116,7 @@ The MCP server exposes `get_architecture_map`, `search_symbols`, `get_context_sl
 ## Commands
 
 ```sh
-rustiphy build [PATH]            # create or refresh .rustiphy/index.redb
+rustiphy build [PATH]            # create or refresh .rustiphy/index.redb (alias: index)
 rustiphy view [PATH]             # explore the force-directed graph in your browser (port 7842)
 rustiphy query SYMBOL...         # compact subgraph around symbols, within a token budget
 rustiphy skeleton FILE           # file with function bodies stubbed out
@@ -154,8 +158,4 @@ Override with flags or environment variables:
 
 ## License
 
-
-```
-MIT
-'@ | Set-Content -Encoding utf8 README.md
-```
+MIT, see [LICENSE](LICENSE).
