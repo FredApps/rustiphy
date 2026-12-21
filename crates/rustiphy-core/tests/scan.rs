@@ -77,3 +77,22 @@ fn is_indexable_follows_nested_gitignore() {
     assert!(!scan::is_indexable(root, "a/gen/out.rs"));
     assert!(!scan::is_indexable(root, "a/missing.rs"));
 }
+
+#[test]
+fn test_generated_files_are_excluded() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for rel in [
+        "dist/app.js",
+        "web/app.min.js",
+        "types/api.d.ts",
+        "src/app.ts",
+    ] {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "function x() {}").unwrap();
+    }
+    let (files, _) = scan::source_files(root).unwrap();
+    let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+    assert_eq!(rels, ["src/app.ts"]);
+}

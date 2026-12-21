@@ -11,20 +11,21 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_mini::{Debouncer, new_debouncer};
+use notify_debouncer_mini::{DebouncedEventBatch, Debouncer, new_debouncer};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerInfo};
+use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{
     ErrorData as McpError, ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router,
 };
 use rustiphy_compact::dsl::Summaries;
-use rustiphy_compact::map::{architecture_map, search_symbols};
+use rustiphy_compact::map::{SearchFilter, architecture_map, search_symbols};
 use rustiphy_compact::{
     SliceQuery, TraversalDirection, count_tokens, skeletonize_file, slice_subgraph,
+    truncate_to_budget,
 };
 use rustiphy_core::scan::read_source;
-use rustiphy_core::{CodeGraph, GraphStore, Lang, sync_path};
+use rustiphy_core::{CodeGraph, GraphStore, Lang, reconcile, sync_path};
 use rustiphy_llm::cached_summaries;
 use serde::Deserialize;
 
@@ -84,6 +85,8 @@ struct SkeletonParams {
     file: String,
     #[schemars(description = "Functions whose bodies stay intact: bar, or Foo::bar for one type")]
     focus_symbols: Option<Vec<String>>,
+    #[schemars(description = "Hard cap on output tokens (default 3000)")]
+    token_budget: Option<usize>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -108,6 +111,10 @@ struct SearchParams {
     kind: Option<String>,
     #[schemars(description = "Maximum rows (default 20)")]
     limit: Option<usize>,
+    #[schemars(description = "Only files under this path prefix, such as crates/core/")]
+    path: Option<String>,
+    #[schemars(description = "Only this language or extension: rust, python, ts, js, tsx")]
+    lang: Option<String>,
 }
 
 fn ok(text: String) -> Result<CallToolResult, McpError> {
@@ -167,7 +174,7 @@ impl RustiphyMcp {
     }
 
     #[tool(
-        description = "Start here. Compact map of the repository: largest code communities with their modules and summaries, then the most connected symbols. Bounded by token_budget."
+        description = "Start here. Repository map: largest communities, then most connected symbols."
     )]
     async fn get_architecture_map(
         &self,
@@ -184,7 +191,7 @@ impl RustiphyMcp {
     }
 
     #[tool(
-        description = "Subgraph around symbols (definitions, signatures, file:line, calls, imports, impls) in a compact line format, never above token_budget. Use it instead of opening files to understand code."
+        description = "Signatures, file:line and links around symbols, within token_budget. Use instead of opening files."
     )]
     async fn get_context_slice(
         &self,
@@ -209,7 +216,7 @@ impl RustiphyMcp {
     }
 
     #[tool(
-        description = "A file with every function body replaced by a stub, except focus_symbols. Read this instead of the whole file; usually 70 to 85 percent fewer tokens."
+        description = "A file with function bodies stubbed, except focus_symbols. Use instead of reading the file."
     )]
     async fn get_file_skeleton(
         &self,
@@ -227,19 +234,28 @@ impl RustiphyMcp {
             Err(e) => return fail(e.to_string()),
         };
         match skeletonize_file(&src, lang, &p.focus_symbols.unwrap_or_default()) {
-            Ok(r) => Ok(CallToolResult::success(vec![
-                ContentBlock::text(r.code),
-                ContentBlock::text(format!(
+            Ok(r) => {
+                let (code, omitted) = truncate_to_budget(&r.code, p.token_budget.unwrap_or(3000));
+                let mut note = format!(
                     "[skeleton] {}: {} -> {} tokens (-{:.1}%)",
                     p.file, r.original_tokens, r.skeleton_tokens, r.reduction_pct
-                )),
-            ])),
+                );
+                if omitted > 0 {
+                    note.push_str(&format!(
+                        "; {omitted} lines cut by token_budget, raise it or use get_context_slice"
+                    ));
+                }
+                Ok(CallToolResult::success(vec![
+                    ContentBlock::text(code),
+                    ContentBlock::text(note),
+                ]))
+            }
             Err(e) => fail(e.to_string()),
         }
     }
 
     #[tool(
-        description = "Who calls, imports or contains a symbol, transitively. Check this before changing a signature or deleting code."
+        description = "Who calls, imports or contains a symbol. Run before changing a signature or deleting code."
     )]
     async fn find_callers(
         &self,
@@ -254,7 +270,7 @@ impl RustiphyMcp {
     }
 
     #[tool(
-        description = "Find symbols by name or signature text. Returns one compact row per match (id|kind|lines|sig); pass an id to get_context_slice."
+        description = "Find symbols by name or signature text. One row per match: id|kind|lines|sig."
     )]
     async fn search_symbols(
         &self,
@@ -264,7 +280,11 @@ impl RustiphyMcp {
         ok(search_symbols(
             &s.graph,
             &p.query,
-            p.kind.as_deref(),
+            SearchFilter {
+                kind: p.kind.as_deref(),
+                path: p.path.as_deref(),
+                lang: p.lang.as_deref(),
+            },
             p.limit.unwrap_or(20),
         ))
     }
@@ -272,8 +292,8 @@ impl RustiphyMcp {
 
 #[tool_handler]
 impl ServerHandler for RustiphyMcp {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("rustiphy", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Code graph of this repository, kept current as files change. Start with \
@@ -348,10 +368,20 @@ fn watch(state: Arc<RwLock<State>>, root: &Path) -> Result<Debouncer<Recommended
                     continue;
                 }
             };
-            let paths: BTreeSet<PathBuf> = events.into_iter().map(|e| e.path).collect();
             let mut guard = state.write().unwrap_or_else(|e| e.into_inner());
             let s = &mut *guard;
             let mut changed = false;
+            let paths: BTreeSet<PathBuf> = match events {
+                DebouncedEventBatch::Events(events) => events.into_iter().map(|e| e.path).collect(),
+                // The watcher lost events: only a full re-check is safe.
+                _ => {
+                    match reconcile(&mut s.graph, s.store.as_ref(), &root) {
+                        Ok(n) => changed = n > 0,
+                        Err(e) => eprintln!("[mcp] rescan failed: {e}"),
+                    }
+                    BTreeSet::new()
+                }
+            };
             for path in paths {
                 match sync_path(&mut s.graph, s.store.as_ref(), &root, &path) {
                     Ok(done) => {

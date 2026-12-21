@@ -16,15 +16,16 @@ rustiphy-core = { path = "crates/rustiphy-core", version = "0.1.0" }
 rustiphy-llm = { path = "crates/rustiphy-llm", version = "0.1.0" }
 
 anyhow = "1.0.105"
+# 3.0.0 is a tombstone release that only holds a compile error: stay on 2.x.
 bincode = { version = "2.0.1", default-features = false, features = ["std", "serde"] }
 blake3 = "1.8.8"
 clap = { version = "4.6.10", features = ["derive"] }
 ignore = "0.4.35"
-notify-debouncer-mini = "0.7.0"
+notify-debouncer-mini = "0.8.0"
 petgraph = "0.8.3"
 rayon = "1.12.0"
-redb = "2.6.4"
-rmcp = { version = "2.2.0", features = ["server", "transport-io", "macros"] }
+redb = "5.0.1"
+rmcp = { version = "3.16.0", features = ["server", "transport-io", "macros"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
 serde = { version = "1.0.229", features = ["derive"] }
 # preserve_order: merging an agent config must not reorder its keys.

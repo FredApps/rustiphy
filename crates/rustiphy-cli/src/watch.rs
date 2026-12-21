@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use notify_debouncer_mini::new_debouncer;
 use notify_debouncer_mini::notify::RecursiveMode;
+use notify_debouncer_mini::{DebouncedEventBatch, new_debouncer};
 use rustiphy_core::scan;
 use rustiphy_core::{CodeGraph, GraphStore, reconcile, sync_path};
 
@@ -66,7 +66,17 @@ pub async fn run(path: &Path) -> Result<()> {
             _ = &mut ctrl_c => break,
             batch = rx.recv() => match batch {
                 Some(Ok(events)) => {
-                    let paths: BTreeSet<PathBuf> = events.into_iter().map(|e| e.path).collect();
+                    let paths: BTreeSet<PathBuf> = match events {
+                        DebouncedEventBatch::Events(events) => events.into_iter().map(|e| e.path).collect(),
+                        // The watcher lost events: only a full re-check is safe.
+                        _ => {
+                            match reconcile(&mut graph, Some(&store), &root) {
+                                Ok(n) => println!("[watch] rescan: {n} files changed"),
+                                Err(e) => eprintln!("[watch] rescan failed: {e:#}"),
+                            }
+                            continue;
+                        }
+                    };
                     for path in paths {
                         match sync_path(&mut graph, Some(&store), &root, &path) {
                             Ok(done) => done.iter().for_each(|f| println!("[watch] {}", f.describe())),

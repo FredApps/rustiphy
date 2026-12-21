@@ -21,7 +21,8 @@ pub fn repo_name(root: &Path) -> String {
 }
 
 /// The stored index refreshed against disk, with its store, or a graph built
-/// in memory when there is no usable index. Never creates an index.
+/// in memory when there is no index. Never creates an index, but an existing
+/// one that is outdated or unreadable is rebuilt in place.
 pub fn load(root: &Path) -> Result<(CodeGraph, Option<GraphStore>)> {
     let db = GraphStore::default_path(root);
     if db.is_file() {
@@ -31,6 +32,10 @@ pub fn load(root: &Path) -> Result<(CodeGraph, Option<GraphStore>)> {
                     reconcile(&mut g, Some(&store), root)?;
                     return Ok((g, Some(store)));
                 }
+                let scan = scan(root)?;
+                let g = CodeGraph::build(&scan.files);
+                store.save_full_graph(&g, root)?;
+                return Ok((g, Some(store)));
             }
             // Usually `rustiphy watch` holding the lock.
             Err(e) => eprintln!("[rustiphy] index unavailable ({e}), building in memory"),

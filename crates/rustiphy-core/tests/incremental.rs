@@ -249,3 +249,83 @@ fn test_incremental_update_latency() {
         assert!(took.as_millis() < limit_ms, "update took {took:?}");
     }
 }
+
+/// A fixed mtime, so rewriting a file can reproduce its stamp exactly.
+fn age(path: &Path, secs: u64) {
+    let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 - secs);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(t)
+        .unwrap();
+}
+
+#[test]
+fn test_unchanged_stamp_skips_reading_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "a.rs", "pub fn one() {}");
+    age(&root.join("a.rs"), 3600);
+    let mut g = cold(root);
+    assert!(g.update_file(root, "a.rs").unwrap().is_unchanged());
+
+    // Same size and mtime, different content: only the stamp can tell it apart,
+    // so the update is skipped. This proves the file is not read again.
+    write(root, "a.rs", "pub fn two() {}");
+    age(&root.join("a.rs"), 3600);
+    assert!(g.update_file(root, "a.rs").unwrap().is_unchanged());
+    assert!(g.index_of("a.rs#one").is_some());
+
+    age(&root.join("a.rs"), 1800);
+    assert!(!g.update_file(root, "a.rs").unwrap().is_unchanged());
+    assert!(g.index_of("a.rs#two").is_some());
+}
+
+#[test]
+fn test_recent_edit_is_never_trusted_by_stamp() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "a.rs", "pub fn one() {}");
+    let mut g = cold(root);
+    g.update_file(root, "a.rs").unwrap();
+    write(root, "a.rs", "pub fn two() {}");
+    assert!(!g.update_file(root, "a.rs").unwrap().is_unchanged());
+}
+
+#[test]
+fn test_stamps_survive_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "a.rs", "pub fn one() {}");
+    age(&root.join("a.rs"), 3600);
+    let store = GraphStore::open_or_create(&dir.path().join("idx.redb")).unwrap();
+    let mut g = cold(root);
+    g.update_file(root, "a.rs").unwrap();
+    store.save_full_graph(&g, root).unwrap();
+
+    let mut loaded = store.load_graph().unwrap().unwrap();
+    write(root, "a.rs", "pub fn two() {}");
+    age(&root.join("a.rs"), 3600);
+    assert!(loaded.update_file(root, "a.rs").unwrap().is_unchanged());
+}
+
+#[test]
+fn test_malformed_files_do_not_abort_the_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "good.rs", "pub fn good() {}");
+    write(root, "trunc.rs", "pub fn broken( {{ struct");
+    write(root, "trunc.py", "def f(:\n  class");
+    write(root, "empty.ts", "");
+    fs::write(root.join("bin.js"), [0xff, 0xfe, 0x00, 0x80, 0x7b, 0x7b]).unwrap();
+    write(
+        root,
+        "deep.rs",
+        &format!("fn f() {}{}{}", "{", "{".repeat(20_000), "}".repeat(20_000)),
+    );
+    let scan = scan(root).unwrap();
+    assert!(scan.files.iter().any(|f| f.path == "good.rs"));
+    let g = CodeGraph::build(&scan.files);
+    assert!(g.index_of("good.rs#good").is_some());
+}

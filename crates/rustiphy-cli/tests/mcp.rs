@@ -178,6 +178,20 @@ fn test_mcp_tools_end_to_end() {
     assert!(skeleton[0].contains("parse(\"x\")"), "focused body kept");
     assert!(skeleton[1].starts_with("[skeleton] src/lib.rs: "));
 
+    let (_, cut) = c.call(
+        "get_file_skeleton",
+        json!({"file": "src/lib.rs", "token_budget": 12}),
+    );
+    assert!(cut[1].contains("lines cut by token_budget"), "{cut:?}");
+
+    let (_, scoped) = c.call(
+        "search_symbols",
+        json!({"query": "pars", "path": "other/", "lang": "rust"}),
+    );
+    assert!(scoped[0].contains("matches=0"), "{scoped:?}");
+    let (_, py) = c.call("search_symbols", json!({"query": "pars", "lang": "py"}));
+    assert!(py[0].contains("matches=0"), "{py:?}");
+
     let (err, _) = c.call("get_file_skeleton", json!({"file": "../outside.rs"}));
     assert!(err, "paths outside the repository are refused");
     let (err, _) = c.call(

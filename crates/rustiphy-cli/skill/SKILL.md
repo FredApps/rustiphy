@@ -1,6 +1,6 @@
 ---
 name: rustiphy
-description: Explore a repository through the rustiphy MCP code graph instead of reading whole files. Use whenever the user mentions rustiphy or rustify, or asks to explore, understand, analyze, review or refactor code in a repository.
+description: Explore a repository through the rustiphy MCP code graph instead of reading whole files. Use whenever the user mentions rustiphy, or asks to explore, understand, analyze, review or refactor code in a repository.
 ---
 
 # rustiphy

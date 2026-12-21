@@ -7,6 +7,7 @@ use tree_sitter::Node as Ts;
 
 use crate::lang::Lang;
 use crate::model::{EdgeKind, Node, NodeKind};
+use crate::scan::Stamp;
 
 const MAX_SIGNATURE_CHARS: usize = 240;
 
@@ -40,6 +41,8 @@ pub struct FileFacts {
     pub nodes: Vec<Node>,
     pub contains: Vec<(usize, usize)>,
     pub refs: Vec<RawRef>,
+    /// Disk state the file was read at, when known.
+    pub stamp: Option<Stamp>,
 }
 
 struct Target {
@@ -112,6 +115,7 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
         }],
         contains: Vec::new(),
         refs: Vec::new(),
+        stamp: None,
     };
     let mut seen: HashMap<String, u32> = HashMap::new();
     let mut scopes = vec![Scope {

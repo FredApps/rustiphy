@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::error::CoreError;
-use crate::graph::{CodeGraph, UpdateStats};
+use crate::graph::{CodeGraph, Delta, UpdateStats};
 use crate::lang::Lang;
 use crate::scan::{is_excluded, relative, source_files};
 use crate::storage::GraphStore;
@@ -64,6 +64,18 @@ pub fn reconcile(
                 store.apply(graph, &st)?;
             }
             changed += 1;
+        }
+    }
+    if let Some(store) = store {
+        let restamped = graph.take_restamped();
+        if restamped != Delta::default() {
+            store.apply(
+                graph,
+                &UpdateStats {
+                    delta: restamped,
+                    ..UpdateStats::default()
+                },
+            )?;
         }
     }
     Ok(changed)

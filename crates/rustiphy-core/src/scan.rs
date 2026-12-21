@@ -1,8 +1,10 @@
-use std::fs;
+use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ignore::{Walk, WalkBuilder};
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
 use crate::extract::{FileFacts, extract};
@@ -20,7 +22,41 @@ pub const EXCLUDED_DIRS: &[&str] = &[
     "venv",
     "__pycache__",
     ".rustiphy",
+    "dist",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".turbo",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
 ];
+
+/// Minified bundles and type declarations: generated, and costly in tokens for no insight.
+const GENERATED_SUFFIXES: &[&str] = &[".min.js", ".min.mjs", ".min.cjs", ".bundle.js", ".d.ts"];
+
+/// A file's size and modification time, used to skip re-reading unchanged files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stamp {
+    size: u64,
+    mtime_ns: u64,
+}
+
+impl Stamp {
+    /// `None` when the mtime is too recent to trust: an edit in the same
+    /// timestamp tick would keep the stamp identical (racy-git problem).
+    pub fn of(meta: &Metadata) -> Option<Self> {
+        let mtime = meta.modified().ok()?;
+        if mtime.checked_add(Duration::from_secs(2))? > SystemTime::now() {
+            return None;
+        }
+        let ns = mtime.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+        Some(Self {
+            size: meta.len(),
+            mtime_ns: u64::try_from(ns).ok()?,
+        })
+    }
+}
 
 /// Result of a repository scan. `files` is sorted by path; per-file failures
 /// land in `errors` instead of aborting the scan.
@@ -77,9 +113,13 @@ pub fn source_files(root: &Path) -> Result<(Vec<SourceFile>, Vec<CoreError>), Co
         if !entry.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
+        let rel = relative(root, entry.path());
+        if is_excluded(&rel) {
+            continue;
+        }
         if let Some(lang) = Lang::from_path(entry.path()) {
             found.push(SourceFile {
-                rel: relative(root, entry.path()),
+                rel,
                 abs: entry.into_path(),
                 lang,
             });
@@ -89,9 +129,10 @@ pub fn source_files(root: &Path) -> Result<(Vec<SourceFile>, Vec<CoreError>), Co
     Ok((found, errors))
 }
 
-/// True when a path component is one of [`EXCLUDED_DIRS`].
+/// True when a path component is one of [`EXCLUDED_DIRS`] or the file is generated.
 pub fn is_excluded(rel: &str) -> bool {
     rel.split('/').any(|c| EXCLUDED_DIRS.contains(&c))
+        || GENERATED_SUFFIXES.iter().any(|s| rel.ends_with(s))
 }
 
 /// Whether a full scan would visit `rel`. Walks only the directories leading
@@ -147,10 +188,14 @@ pub fn read_source(abs: &Path) -> Result<String, CoreError> {
 
 /// Reads and extracts one file. `rel` becomes the node path.
 pub fn load(rel: &str, abs: &Path, lang: Lang) -> Result<FileFacts, CoreError> {
+    // Stat before reading: a write in between leaves an older stamp, which only costs a re-read.
+    let stamp = fs::metadata(abs).ok().as_ref().and_then(Stamp::of);
     let src = read_source(abs)?;
-    extract(rel, lang, &src).ok_or_else(|| CoreError::Parse {
+    let mut facts = extract(rel, lang, &src).ok_or_else(|| CoreError::Parse {
         path: abs.to_path_buf(),
-    })
+    })?;
+    facts.stamp = stamp;
+    Ok(facts)
 }
 
 /// Root-relative path with `/` separators on every platform.

@@ -8,7 +8,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use redb::{Database, Durability, ReadableTable, TableDefinition};
+use rayon::prelude::*;
+use redb::{
+    Database, DatabaseError, Durability, ReadableDatabase, ReadableTable, StorageError,
+    TableDefinition,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -17,9 +21,10 @@ use crate::extract::{FileFacts, RawRef};
 use crate::graph::{CodeGraph, UpdateStats};
 use crate::lang::Lang;
 use crate::model::{Node, NodeKind};
+use crate::scan::Stamp;
 
 /// Bump when a record layout changes; older indexes are then rebuilt.
-pub const SCHEMA_VERSION: &str = "2";
+pub const SCHEMA_VERSION: &str = "3";
 
 const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const FILES: TableDefinition<&str, &[u8]> = TableDefinition::new("files");
@@ -37,6 +42,7 @@ struct FileRecord {
     contains: Vec<(usize, usize)>,
     /// Re-resolved on load: cheaper to store than the edges they produce.
     unresolved_refs: Vec<RawRef>,
+    stamp: Option<Stamp>,
 }
 
 /// A node without the fields its key (`id`) and file record (`path`) already hold.
@@ -69,7 +75,20 @@ impl GraphStore {
                 source,
             })?;
         }
-        let db = Database::create(db_path)?;
+        let db = match Database::create(db_path) {
+            Ok(db) => db,
+            // The index is a cache: an unreadable or older-format file is set aside and rebuilt.
+            Err(DatabaseError::Storage(StorageError::Io(e)))
+                if e.kind() == std::io::ErrorKind::InvalidData =>
+            {
+                recreate(db_path)?
+            }
+            Err(
+                DatabaseError::Storage(StorageError::Corrupted(_))
+                | DatabaseError::UpgradeRequired(_),
+            ) => recreate(db_path)?,
+            Err(e) => return Err(e.into()),
+        };
         let txn = db.begin_write()?;
         txn.open_table(META)?;
         txn.open_table(FILES)?;
@@ -117,7 +136,7 @@ impl GraphStore {
         }
         let mut txn = self.db.begin_write()?;
         // Skips fsync: a lost commit is harmless since startup re-hashes every file.
-        txn.set_durability(Durability::Eventual);
+        txn.set_durability(Durability::None)?;
         {
             let mut files = txn.open_table(FILES)?;
             for path in &st.delta.files {
@@ -190,7 +209,7 @@ impl GraphStore {
     /// Makes every previous commit durable.
     pub fn flush(&self) -> Result<(), CoreError> {
         let mut txn = self.db.begin_write()?;
-        txn.set_durability(Durability::Immediate);
+        txn.set_durability(Durability::Immediate)?;
         txn.commit()?;
         Ok(())
     }
@@ -206,26 +225,47 @@ impl GraphStore {
         {
             return Ok(None);
         }
-        let files = txn.open_table(FILES)?;
-        let nodes = txn.open_table(NODES)?;
-        let mut parts = Vec::new();
-        let mut communities = HashMap::new();
-        for entry in files.iter()? {
+        // Raw bytes are copied out first so the bincode decoding can run on all cores.
+        let mut raw_files = Vec::new();
+        for entry in txn.open_table(FILES)?.iter()? {
             let (path, value) = entry?;
-            let rec: FileRecord = decode(value.value())?;
+            raw_files.push((path.value().to_owned(), value.value().to_vec()));
+        }
+        let mut raw_nodes = Vec::new();
+        for entry in txn.open_table(NODES)?.iter()? {
+            let (id, value) = entry?;
+            raw_nodes.push((id.value().to_owned(), value.value().to_vec()));
+        }
+        // A record that no longer decodes means the index is unusable, not that the run failed.
+        let Some(mut node_data) = raw_nodes
+            .into_par_iter()
+            .map(|(id, raw)| decode::<NodeData>(&raw).ok().map(|d| (id, d)))
+            .collect::<Option<HashMap<String, NodeData>>>()
+        else {
+            return Ok(None);
+        };
+        let Some(records) = raw_files
+            .into_par_iter()
+            .map(|(path, raw)| decode::<FileRecord>(&raw).ok().map(|r| (path, r)))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(None);
+        };
+        let mut parts = Vec::with_capacity(records.len());
+        let mut communities = HashMap::new();
+        for (path, rec) in records {
             let mut file_nodes = Vec::with_capacity(rec.symbol_ids.len());
             for id in &rec.symbol_ids {
-                let Some(raw) = nodes.get(id.as_str())? else {
+                let Some(d) = node_data.remove(id) else {
                     return Ok(None);
                 };
-                let d: NodeData = decode(raw.value())?;
                 communities.insert(id.clone(), d.community_id);
                 file_nodes.push(Node {
                     id: id.clone(),
                     kind: d.kind,
                     name: d.name,
                     qualified_name: d.qualified_name,
-                    path: path.value().to_owned(),
+                    path: path.clone(),
                     start_line: d.start_line,
                     end_line: d.end_line,
                     signature: d.signature,
@@ -233,15 +273,26 @@ impl GraphStore {
                 });
             }
             parts.push(FileFacts {
-                path: path.value().to_owned(),
+                path,
                 lang: rec.lang,
                 nodes: file_nodes,
                 contains: rec.contains,
                 refs: rec.unresolved_refs,
+                stamp: rec.stamp,
             });
         }
         Ok(Some(CodeGraph::restore(parts, &communities)))
     }
+}
+
+/// Moves an unusable index to `index.redb.old` and starts a new one.
+fn recreate(db_path: &Path) -> Result<Database, CoreError> {
+    let stale = db_path.with_extension("redb.old");
+    fs::rename(db_path, &stale).map_err(|source| CoreError::Io {
+        path: stale,
+        source,
+    })?;
+    Ok(Database::create(db_path)?)
 }
 
 fn file_record(g: &CodeGraph, path: &str) -> Option<FileRecord> {
@@ -256,6 +307,7 @@ fn file_record(g: &CodeGraph, path: &str) -> Option<FileRecord> {
             .collect(),
         contains: state.contains.clone(),
         unresolved_refs: state.refs.clone(),
+        stamp: state.stamp,
     })
 }
 
@@ -341,5 +393,31 @@ mod tests {
             .unwrap();
         txn.commit().unwrap();
         assert!(store.load_graph().unwrap().is_none());
+    }
+
+    #[test]
+    fn test_undecodable_record_means_no_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let facts = crate::extract::extract("a.rs", Lang::Rust, "pub fn a() {}").unwrap();
+        let g = CodeGraph::build(&[facts]);
+        let store = GraphStore::open_or_create(&dir.path().join("index.redb")).unwrap();
+        store.save_full_graph(&g, dir.path()).unwrap();
+        let txn = store.db.begin_write().unwrap();
+        txn.open_table(FILES)
+            .unwrap()
+            .insert("a.rs", [0xffu8; 4].as_slice())
+            .unwrap();
+        txn.commit().unwrap();
+        assert!(store.load_graph().unwrap().is_none());
+    }
+
+    #[test]
+    fn test_garbage_index_file_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.redb");
+        fs::write(&path, vec![0x5a; 8192]).unwrap();
+        let store = GraphStore::open_or_create(&path).unwrap();
+        assert!(store.load_graph().unwrap().is_none());
+        assert!(dir.path().join("index.redb.old").is_file());
     }
 }

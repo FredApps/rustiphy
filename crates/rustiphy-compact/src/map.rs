@@ -1,10 +1,11 @@
 //! Repository-level views for agents: the architecture map and symbol search.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use petgraph::Direction;
 use petgraph::stable_graph::NodeIndex;
-use rustiphy_core::{CodeGraph, Node, NodeKind};
+use rustiphy_core::{CodeGraph, Lang, Node, NodeKind};
 
 use crate::dsl::{self, Summaries, escape, kind_label, self_counting, signature};
 use crate::tokens::count_tokens;
@@ -117,14 +118,45 @@ pub fn hubs(g: &CodeGraph, limit: usize) -> Vec<NodeIndex> {
     all.into_iter().take(limit).map(|(_, ix)| ix).collect()
 }
 
+/// Narrows a symbol search; unset fields match everything.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SearchFilter<'a> {
+    /// A kind label (`fn`, `iface`) or full kind name.
+    pub kind: Option<&'a str>,
+    /// Only files whose path starts with this prefix, such as `crates/core/`.
+    pub path: Option<&'a str>,
+    /// A language name or file extension: `rust`, `rs`, `ts`.
+    pub lang: Option<&'a str>,
+}
+
+impl SearchFilter<'_> {
+    fn matches(&self, n: &Node) -> bool {
+        self.kind.is_none_or(|k| kind_matches(n, k))
+            && self.path.is_none_or(|p| n.path.starts_with(p))
+            && self.lang.is_none_or(|l| lang_matches(n, l))
+    }
+}
+
+fn lang_matches(n: &Node, lang: &str) -> bool {
+    let ext = match lang.to_ascii_lowercase().as_str() {
+        "rust" => "rs".to_owned(),
+        "python" => "py".to_owned(),
+        "javascript" => "js".to_owned(),
+        "typescript" => "ts".to_owned(),
+        other => other.to_owned(),
+    };
+    let wanted = Lang::from_path(Path::new(&format!("f.{ext}")));
+    wanted.is_some() && wanted == Lang::from_path(Path::new(&n.path))
+}
+
 /// Case-insensitive search over names, qualified names and signatures.
 /// Ranked: exact name, name prefix, qualified name substring, signature substring.
-pub fn search_symbols(g: &CodeGraph, query: &str, kind: Option<&str>, limit: usize) -> String {
+pub fn search_symbols(g: &CodeGraph, query: &str, filter: SearchFilter, limit: usize) -> String {
     let graph = g.graph();
     let needle = query.to_lowercase();
     let mut hits: Vec<(u8, NodeIndex)> = g
         .nodes_by_id()
-        .filter(|&ix| kind.is_none_or(|k| kind_matches(&graph[ix], k)))
+        .filter(|&ix| filter.matches(&graph[ix]))
         .filter_map(|ix| rank(&graph[ix], &needle).map(|r| (r, ix)))
         .collect();
     hits.sort_by_key(|&(r, _)| r);
@@ -196,15 +228,29 @@ mod tests {
     #[test]
     fn search_ranks_and_filters() {
         let g = fixture();
-        let out = search_symbols(&g, "HANDLE_REQUEST_3_1", None, 5);
+        let out = search_symbols(&g, "HANDLE_REQUEST_3_1", SearchFilter::default(), 5);
         let rows: Vec<&str> = out.lines().skip(2).collect();
         assert!(
             rows[0].starts_with("src/services/module_3.rs#handle_request_3_1|fn|"),
             "{out}"
         );
         assert!(out.starts_with("# SEARCH: query=HANDLE_REQUEST_3_1 | matches=1 | shown=1"));
-        let files = search_symbols(&g, "module_", Some("file"), 3);
+        let kind = |kind| SearchFilter {
+            kind: Some(kind),
+            ..SearchFilter::default()
+        };
+        let files = search_symbols(&g, "module_", kind("file"), 3);
         assert!(files.contains("matches=5 | shown=3"), "{files}");
-        assert!(search_symbols(&g, "module_", Some("struct"), 3).contains("matches=0"));
+        assert!(search_symbols(&g, "module_", kind("struct"), 3).contains("matches=0"));
+        let under = |path, lang| SearchFilter {
+            path,
+            lang,
+            ..SearchFilter::default()
+        };
+        let scoped = search_symbols(&g, "module_", under(Some("src/services/module_3"), None), 9);
+        assert!(scoped.contains("matches=1 |"), "{scoped}");
+        let rust = search_symbols(&g, "module_", under(None, Some("rust")), 9);
+        assert!(rust.contains("matches=5 |"), "{rust}");
+        assert!(search_symbols(&g, "module_", under(None, Some("py")), 9).contains("matches=0 |"));
     }
 }

@@ -19,6 +19,26 @@ pub struct SkeletonResult {
     pub reduction_pct: f64,
 }
 
+/// Cuts `code` to whole lines within `budget` tokens. Returns the text and how
+/// many lines were dropped; the text is `code` itself when it already fits.
+pub fn truncate_to_budget(code: &str, budget: usize) -> (String, usize) {
+    if count_tokens(code) <= budget {
+        return (code.to_owned(), 0);
+    }
+    let lines: Vec<&str> = code.lines().collect();
+    let (mut fit, mut over) = (0, lines.len());
+    // Token count grows with the prefix, so bisect on the number of kept lines.
+    while fit + 1 < over {
+        let mid = (fit + over) / 2;
+        if count_tokens(&lines[..mid].join("\n")) <= budget {
+            fit = mid;
+        } else {
+            over = mid;
+        }
+    }
+    (lines[..fit].join("\n"), lines.len() - fit)
+}
+
 /// Skeletonizes `source`. A function whose name is in `focus_symbols` keeps its
 /// whole body, untouched. `Foo::bar` and `Foo.bar` match any function named `bar`.
 pub fn skeletonize_file(
@@ -300,6 +320,19 @@ fn extra_blank_lines(src: &str) -> impl Iterator<Item = Range<usize>> + '_ {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn truncation_keeps_whole_lines_within_budget() {
+        let code = (0..200)
+            .map(|i| format!("fn f{i}() {{}}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(super::truncate_to_budget(&code, 100_000), (code.clone(), 0));
+        let (cut, omitted) = super::truncate_to_budget(&code, 50);
+        assert!(count_tokens(&cut) <= 50, "{cut}");
+        assert_eq!(cut.lines().count() + omitted, 200);
+        assert!(omitted > 0 && cut.starts_with("fn f0() {}\nfn f1()"));
+    }
+
     use super::*;
 
     const RUST: &str = r#"use std::collections::HashMap;

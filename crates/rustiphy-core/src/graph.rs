@@ -7,6 +7,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::{self, Metadata};
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -16,6 +17,7 @@ use crate::error::CoreError;
 use crate::extract::{FileFacts, RawRef, RefSource, extract, hash};
 use crate::lang::Lang;
 use crate::model::{EdgeKind, Node, NodeKind};
+use crate::scan::Stamp;
 use crate::{community, scan};
 
 /// Edge identity inside one in-memory graph.
@@ -35,6 +37,8 @@ pub(crate) struct FileState {
     pub(crate) refs: Vec<RawRef>,
     /// Edges resolved from this file's contains pairs and refs.
     pub(crate) produced: BTreeSet<EdgeKey>,
+    /// Disk state the facts were extracted from; `None` forces a re-read.
+    pub(crate) stamp: Option<Stamp>,
 }
 
 /// Candidates of one frequent name, split by path segment and by file.
@@ -59,6 +63,7 @@ pub struct CodeGraph {
     edges: HashMap<EdgeKey, (EdgeIndex, u32)>,
     communities: HashMap<NodeIndex, u32>,
     name_index: HashMap<String, NameIndex>,
+    restamped: BTreeSet<String>,
 }
 
 /// What an update changed. `delta` lists what must be persisted.
@@ -170,8 +175,15 @@ impl CodeGraph {
             return Ok(self.remove_file(rel));
         };
         let known = self.files.contains_key(rel);
-        if scan::is_excluded(rel) || !abs.is_file() || (!known && !scan::is_indexable(root, rel)) {
+        let meta = fs::metadata(&abs).ok().filter(Metadata::is_file);
+        let Some(meta) =
+            meta.filter(|_| !scan::is_excluded(rel) && (known || scan::is_indexable(root, rel)))
+        else {
             return Ok(self.remove_file(rel));
+        };
+        let stamp = Stamp::of(&meta);
+        if stamp.is_some() && self.files.get(rel).is_some_and(|s| s.stamp == stamp) {
+            return Ok(UpdateStats::default());
         }
         let src = match scan::read_source(&abs) {
             Ok(src) => src,
@@ -182,10 +194,22 @@ impl CodeGraph {
             Err(e) => return Err(e),
         };
         if known && self.graph[self.files[rel].nodes[0]].hash == hash(&src) {
+            // Same content under a new stamp: remember it so the next run skips the read.
+            self.state_mut(rel).stamp = stamp;
+            self.restamped.insert(rel.to_owned());
             return Ok(UpdateStats::default());
         }
-        let facts = extract(rel, lang, &src).ok_or(CoreError::Parse { path: abs })?;
+        let mut facts = extract(rel, lang, &src).ok_or(CoreError::Parse { path: abs })?;
+        facts.stamp = stamp;
         Ok(self.replace(rel, Some(facts)))
+    }
+
+    /// Files whose stamp changed without their content, to persist. Empties the set.
+    pub fn take_restamped(&mut self) -> Delta {
+        Delta {
+            files: std::mem::take(&mut self.restamped),
+            ..Delta::default()
+        }
     }
 
     /// Drops every node of `rel` and the edges touching them.
@@ -246,6 +270,7 @@ impl CodeGraph {
                 contains: f.contains,
                 refs: f.refs,
                 produced: BTreeSet::new(),
+                stamp: f.stamp,
             },
         );
     }
@@ -424,6 +449,7 @@ impl CodeGraph {
                         contains: f.contains,
                         refs: f.refs,
                         produced,
+                        stamp: f.stamp,
                     },
                 );
             }
