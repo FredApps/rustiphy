@@ -16,7 +16,7 @@ rustiphy-cli  -> rustiphy-compact -> rustiphy-core
   - `extract(path, lang, src) -> FileFacts`: nodes (file node first), contains pairs, unresolved refs.
   - `CodeGraph::build(&[FileFacts])`, `update_file(root, rel)`, `remove_file(rel)` -> `UpdateStats { counts, delta }`.
   - `CodeGraph::communities()`: deterministic Louvain, recomputed only when topology changes.
-  - `GraphStore`: redb at `<root>/.rustiphy/index.redb`; `save_full_graph`, `load_graph`, `apply(delta)`, `flush`.
+  - `GraphStore`: redb at `<root>/.rustiphy/index.redb`; `save_full_graph`, `load_graph`, `apply(delta)`.
     Tables: META, FILES (hash, ids, contains, refs), NODES, SEMANTIC_CACHE; bincode values.
 - `rustiphy-compact` (done, step 3): `count_tokens` (o200k), `dsl::render` / `render_json`,
   `slice_subgraph(&CodeGraph, &SliceQuery) -> SliceResult`, `skeletonize_file`.
@@ -52,8 +52,13 @@ Errors: `thiserror` in libraries, `anyhow` in the CLI only.
 - Slices: candidates ordered by (distance, edge rank calls/types < imports < contains, degree desc,
   id); each node's lines are costed exactly and the final text is re-counted, so the budget holds.
 - Skeletons keep focused function bodies byte-for-byte (blank-line collapsing skips them).
-- redb deltas commit with `Durability::Eventual` (no fsync): startup re-hashes every file, so a
-  lost commit is repaired. `flush` on Ctrl+C makes everything durable.
+- redb runs in `ConcurrencyMode::SingleWriter`: the first process (usually `mcp` or `watch`)
+  writes the index, any other opens it read-only, catches up with the disk in memory and never
+  writes. `enrich` and `watch` need the write access and refuse to start without it. An existing
+  index is opened without a write transaction.
+- This mode has no commit without fsync. Medians on Windows: 2 to 5 ms per batch of 1 or 10 files
+  instead of under 1 ms, and no measurable change for a whole `rustiphy build` (0.53 s after one
+  edit on mistral.rs, before and after).
 - Names with 32+ candidates get a lazily built segment index; without it resolution was
   O(refs x candidates) (66 s on 480k nodes, now 5 s).
 - AST walk is a single cursor traversal, no recursion, so deeply nested files cannot overflow.
