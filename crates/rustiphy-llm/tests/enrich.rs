@@ -223,24 +223,35 @@ async fn test_dsl_with_summaries_respects_token_budget() {
     enrich(&mut g, root, &store, &mock.config(4)).await.unwrap();
     let summaries = cached_summaries(&g, &store).unwrap();
 
-    for budget in [150, 300, 800] {
+    for (budget, verbose) in [
+        (150, true),
+        (300, true),
+        (800, true),
+        (150, false),
+        (800, false),
+    ] {
         let r = slice_subgraph(
             &g,
             &SliceQuery {
                 seeds: vec!["stage_3".to_owned()],
                 token_budget: budget,
+                verbose,
                 summaries: summaries.clone(),
                 ..SliceQuery::default()
             },
         );
         assert!(r.tokens <= budget && count_tokens(&r.dsl) == r.tokens);
         assert!(!r.nodes.is_empty());
-        assert!(
-            r.dsl.contains("# NODES (id|kind|comm|loc|sig|sum)"),
-            "{}",
-            r.dsl
-        );
-        assert!(r.dsl.contains(&format!("|{ANSWER}\n")));
+        if verbose {
+            assert!(
+                r.dsl.contains("# NODES (id|kind|comm|loc|sig|sum)"),
+                "{}",
+                r.dsl
+            );
+            assert!(r.dsl.contains(&format!("|{ANSWER}\n")));
+        } else {
+            assert!(r.dsl.contains(&format!(" | {ANSWER}\n")), "{}", r.dsl);
+        }
     }
     let plain = slice_subgraph(
         &g,
@@ -250,7 +261,7 @@ async fn test_dsl_with_summaries_respects_token_budget() {
             ..SliceQuery::default()
         },
     );
-    assert!(plain.dsl.contains("# NODES (id|kind|comm|loc|sig)\n"));
+    assert!(plain.dsl.contains("# NODES (file, then: id lines sig)\n"));
     assert!(!plain.dsl.contains(ANSWER));
 }
 

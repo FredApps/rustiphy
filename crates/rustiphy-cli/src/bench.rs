@@ -113,7 +113,7 @@ pub fn run(path: &Path) -> Result<()> {
             after: Some(average(skeletons.iter().map(|s| s.1))),
         },
         Row {
-            label: format!("query d=2 b=1500, avg of {} hubs", queries.len()),
+            label: format!("query d=2 b=900, avg of {} hubs", queries.len()),
             before: average(queries.iter().map(|q| q.0)),
             after: Some(average(queries.iter().map(|q| q.1))),
         },

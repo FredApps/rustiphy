@@ -63,7 +63,7 @@ pub struct RustiphyMcp {
 struct MapParams {
     #[schemars(description = "Largest communities to list (default 20)")]
     max_communities: Option<usize>,
-    #[schemars(description = "Hard cap on output tokens (default 1200)")]
+    #[schemars(description = "Hard cap on output tokens (default 900)")]
     token_budget: Option<usize>,
 }
 
@@ -73,10 +73,12 @@ struct SliceParams {
     symbols: Vec<String>,
     #[schemars(description = "Hops from the symbols (default 2)")]
     depth: Option<usize>,
-    #[schemars(description = "Hard cap on output tokens (default 1500)")]
+    #[schemars(description = "Hard cap on output tokens (default 900)")]
     token_budget: Option<usize>,
     #[schemars(description = "both (default), callers or callees")]
     direction: Option<String>,
+    #[schemars(description = "Full row per node and edge, with communities (default false)")]
+    verbose: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -95,7 +97,7 @@ struct CallersParams {
     symbol: String,
     #[schemars(description = "Hops upstream (default 2)")]
     depth: Option<usize>,
-    #[schemars(description = "Hard cap on output tokens (default 1000)")]
+    #[schemars(description = "Hard cap on output tokens (default 700)")]
     token_budget: Option<usize>,
 }
 
@@ -144,6 +146,7 @@ impl RustiphyMcp {
         max_depth: usize,
         token_budget: usize,
         direction: TraversalDirection,
+        verbose: bool,
     ) -> Result<CallToolResult, McpError> {
         let s = self.read();
         let r = slice_subgraph(
@@ -154,6 +157,7 @@ impl RustiphyMcp {
                 token_budget,
                 direction,
                 repo: s.repo.clone(),
+                verbose,
                 summaries: s.summaries.clone(),
             },
         );
@@ -186,7 +190,7 @@ impl RustiphyMcp {
             &s.summaries,
             &s.repo,
             p.max_communities.unwrap_or(20),
-            p.token_budget.unwrap_or(1200),
+            p.token_budget.unwrap_or(900),
         ))
     }
 
@@ -210,8 +214,9 @@ impl RustiphyMcp {
         self.slice(
             p.symbols,
             p.depth.unwrap_or(2),
-            p.token_budget.unwrap_or(1500),
+            p.token_budget.unwrap_or(900),
             direction,
+            p.verbose.unwrap_or(false),
         )
     }
 
@@ -264,8 +269,9 @@ impl RustiphyMcp {
         self.slice(
             vec![p.symbol],
             p.depth.unwrap_or(2),
-            p.token_budget.unwrap_or(1000),
+            p.token_budget.unwrap_or(700),
             TraversalDirection::Callers,
+            false,
         )
     }
 

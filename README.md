@@ -125,7 +125,7 @@ rustiphy watch [PATH]            # keep the index up to date as files change
 
 Useful options:
 
-* `query --depth 2 --budget 1500 --direction both|callers|callees --path .`
+* `query --depth 2 --budget 900 --direction both|callers|callees --verbose --path .`
 * `skeleton --focus name1,name2` keeps those function bodies intact.
 * `view --port 0 --no-open` picks any free port and does not open a browser.
 

@@ -35,6 +35,9 @@ pub struct SliceQuery {
     pub direction: TraversalDirection,
     /// Repository name for the META line.
     pub repo: String,
+    /// One full row per node and per edge, with communities, instead of the
+    /// compact format.
+    pub verbose: bool,
     /// Cached descriptions; they count against the budget like everything else.
     pub summaries: Summaries,
 }
@@ -44,9 +47,10 @@ impl Default for SliceQuery {
         Self {
             seeds: Vec::new(),
             max_depth: 2,
-            token_budget: 1500,
+            token_budget: 900,
             direction: TraversalDirection::Both,
             repo: String::new(),
+            verbose: false,
             summaries: Summaries::default(),
         }
     }
@@ -84,7 +88,11 @@ pub fn slice_subgraph(g: &CodeGraph, q: &SliceQuery) -> SliceResult {
     }
     let candidates = rank(g, &seeds, q.max_depth, q.direction);
     let total = candidates.len();
-    let labels = dsl::community_labels(g);
+    let labels = if q.verbose {
+        dsl::community_labels(g)
+    } else {
+        HashMap::new()
+    };
     let with_summary = candidates.iter().any(|&n| q.summaries.node(g, n).is_some());
     let header = |truncated: usize| Header {
         repo: &q.repo,
@@ -102,26 +110,59 @@ pub fn slice_subgraph(g: &CodeGraph, q: &SliceQuery) -> SliceResult {
         q.token_budget,
         q.token_budget
     );
-    let mut used = count_tokens(&worst_meta)
-        + count_tokens(&format!(
+    let section_headers = if q.verbose {
+        format!(
             "{}\n{}\n{}\n",
             dsl::COMMUNITIES_HEADER,
             dsl::nodes_header(with_summary),
             dsl::EDGES_HEADER
-        ));
+        )
+    } else {
+        format!(
+            "{}\n{}\n",
+            dsl::COMPACT_NODES_HEADER,
+            dsl::COMPACT_EDGES_HEADER
+        )
+    };
+    let mut used = count_tokens(&worst_meta) + count_tokens(&section_headers);
+    let mut files: HashSet<&str> = HashSet::new();
+    let mut edge_ends: HashSet<(EdgeKind, usize)> = HashSet::new();
     let mut alias: HashMap<NodeIndex, usize> = HashMap::new();
     let mut comm_alias: HashMap<u32, usize> = HashMap::new();
     let mut included: Vec<NodeIndex> = Vec::new();
     for &v in &candidates {
+        let me = included.len();
+        if !q.verbose {
+            let path = g.graph()[v].path.as_str();
+            let row = dsl::compact_node_line(g, v, me, q.summaries.node(g, v));
+            let mut cost = 1 + count_tokens(&row);
+            if !files.contains(path) {
+                cost += 1 + count_tokens(path);
+            }
+            let edges = edges_to_included(g, v, me, &alias);
+            let ends: Vec<[(EdgeKind, usize); 2]> = edges
+                .iter()
+                .filter(|e| e.2 != EdgeKind::Contains)
+                .map(|&(from, to, kind)| [(kind, from), (kind, to)])
+                .collect();
+            for pair in &ends {
+                // `,12` on an existing row, or ` 3>12` on its own line.
+                let joins = pair.iter().any(|end| edge_ends.contains(end));
+                cost += if joins { 2 } else { 5 };
+            }
+            if used + cost > q.token_budget {
+                break;
+            }
+            used += cost;
+            files.insert(path);
+            edge_ends.extend(ends.into_iter().flatten());
+            alias.insert(v, me);
+            included.push(v);
+            continue;
+        }
         let c = g.communities().get(&v).copied().unwrap_or_default();
         let ca = comm_alias.get(&c).copied().unwrap_or(comm_alias.len());
-        let mut cost = 1 + count_tokens(&dsl::node_line(
-            g,
-            v,
-            included.len(),
-            ca,
-            q.summaries.node(g, v),
-        ));
+        let mut cost = 1 + count_tokens(&dsl::node_line(g, v, me, ca, q.summaries.node(g, v)));
         if !comm_alias.contains_key(&c) {
             cost += 1 + count_tokens(&dsl::community_line(
                 ca,
@@ -129,7 +170,6 @@ pub fn slice_subgraph(g: &CodeGraph, q: &SliceQuery) -> SliceResult {
                 q.summaries.community(c),
             ));
         }
-        let me = included.len();
         for (from, to, kind) in edges_to_included(g, v, me, &alias) {
             cost += 1 + count_tokens(&dsl::edge_line(from, to, kind));
         }
@@ -144,7 +184,12 @@ pub fn slice_subgraph(g: &CodeGraph, q: &SliceQuery) -> SliceResult {
 
     loop {
         let truncated = total - included.len();
-        let text = dsl::render(g, &included, &header(truncated), &q.summaries);
+        let render = if q.verbose {
+            dsl::render
+        } else {
+            dsl::render_compact
+        };
+        let text = render(g, &included, &header(truncated), &q.summaries);
         let tokens = count_tokens(&text);
         if tokens <= q.token_budget || included.is_empty() {
             return SliceResult {
@@ -305,8 +350,15 @@ mod tests {
         let reachable = unbounded.nodes.len();
         assert!(reachable > 10, "{reachable}");
 
-        for budget in [200, 500, 1500] {
-            let r = slice_subgraph(&g, &query("handle_request_2_4", budget));
+        for (budget, verbose) in [200, 500, 1500]
+            .into_iter()
+            .flat_map(|b| [(b, false), (b, true)])
+        {
+            let q = SliceQuery {
+                verbose,
+                ..query("handle_request_2_4", budget)
+            };
+            let r = slice_subgraph(&g, &q);
             assert!(r.tokens <= budget, "{} > {budget}", r.tokens);
             assert_eq!(count_tokens(&r.dsl), r.tokens);
             assert_eq!(r.nodes[0], r.seeds[0], "seed first");
@@ -331,6 +383,23 @@ mod tests {
         let large = slice_subgraph(&g, &query("handle_request_2_4", 1500));
         assert!(small.nodes.len() < large.nodes.len());
         assert_eq!(large.nodes[..small.nodes.len()], small.nodes[..]);
+    }
+
+    #[test]
+    fn compact_fits_more_nodes_in_the_same_budget() {
+        let g = fixture();
+        let compact = slice_subgraph(&g, &query("handle_request_2_4", 700));
+        let verbose = slice_subgraph(
+            &g,
+            &SliceQuery {
+                verbose: true,
+                ..query("handle_request_2_4", 700)
+            },
+        );
+        assert!(compact.nodes.len() > verbose.nodes.len());
+        assert_eq!(compact.nodes[..verbose.nodes.len()], verbose.nodes[..]);
+        // The per-row estimates do not leave the budget largely unused.
+        assert!(compact.truncated_count == 0 || compact.tokens > 600);
     }
 
     #[test]

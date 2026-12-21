@@ -74,8 +74,11 @@ enum Command {
         symbols: Vec<String>,
         #[arg(long, default_value_t = 2)]
         depth: usize,
-        #[arg(long, default_value_t = 1500)]
+        #[arg(long, default_value_t = 900)]
         budget: usize,
+        /// One full row per node and edge, with communities.
+        #[arg(long)]
+        verbose: bool,
         #[arg(long, value_enum, default_value_t = Direction::Both)]
         direction: Direction,
         /// Repository root.
@@ -140,40 +143,36 @@ async fn main() -> Result<()> {
             symbols,
             depth,
             budget,
+            verbose,
             direction,
             path,
-        } => query(&path, symbols, depth, budget, direction.into()),
+        } => query(
+            &path,
+            SliceQuery {
+                seeds: symbols,
+                max_depth: depth,
+                token_budget: budget,
+                direction: direction.into(),
+                verbose,
+                ..SliceQuery::default()
+            },
+        ),
         Command::Skeleton { file, focus } => skeleton(&file, &focus),
         Command::Bench { path } => bench::run(&path),
         Command::Setup => setup::run(),
     }
 }
 
-fn query(
-    path: &Path,
-    seeds: Vec<String>,
-    max_depth: usize,
-    token_budget: usize,
-    direction: TraversalDirection,
-) -> Result<()> {
+fn query(path: &Path, mut q: SliceQuery) -> Result<()> {
     let root = index::repo_root(path)?;
     let (g, store) = index::load(&root)?;
     // Cache reads only: a query never waits on the network.
-    let summaries = match &store {
+    q.summaries = match &store {
         Some(store) => rustiphy_llm::cached_summaries(&g, store)?,
         None => Summaries::default(),
     };
-    let r = slice_subgraph(
-        &g,
-        &SliceQuery {
-            seeds,
-            max_depth,
-            token_budget,
-            direction,
-            repo: index::repo_name(&root),
-            summaries,
-        },
-    );
+    q.repo = index::repo_name(&root);
+    let r = slice_subgraph(&g, &q);
     for s in &r.unresolved {
         eprintln!("[query] no symbol matches {s}");
     }

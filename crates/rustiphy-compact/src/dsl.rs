@@ -1,4 +1,20 @@
-//! Line-oriented graph format for LLM context.
+//! Line-oriented graph formats for LLM context.
+//!
+//! Compact, the default: nodes grouped by file, edges by source or target. Containment
+//! is left out since the grouping and the method owners already show it.
+//!
+//! ```text
+//! # META: repo=r | nodes=2/8441 | edges=1 | tokens=80/900 | truncated=3
+//! # NODES (file, then: id lines sig)
+//! src/auth.rs
+//!  0 42-78 pub fn verify_token(t: &str) -> Result<Claims>
+//!  1 80-95 fn decode(t: &str) -> Claims
+//! # EDGES (from>to, to<from)
+//! calls
+//!  0>1
+//! ```
+//!
+//! Verbose:
 //!
 //! ```text
 //! # META: repo=r | nodes=12/8441 | edges=18 | tokens=412/1500 | truncated=3
@@ -13,6 +29,7 @@
 //! Node and community ids are local aliases numbered in output order, so long
 //! stable ids never repeat in the edge list.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
 use petgraph::Direction;
@@ -25,6 +42,11 @@ use crate::tokens::count_tokens;
 /// Section headers, emitted in this order.
 pub(crate) const COMMUNITIES_HEADER: &str = "# COMMUNITIES";
 pub(crate) const EDGES_HEADER: &str = "# EDGES";
+pub(crate) const COMPACT_NODES_HEADER: &str = "# NODES (file, then: id lines sig)";
+pub(crate) const COMPACT_EDGES_HEADER: &str = "# EDGES (from>to, to<from)";
+
+/// Longer signatures are cut in the compact format; the skeleton has them in full.
+const COMPACT_SIGNATURE_CHARS: usize = 120;
 
 /// Cached one-line descriptions, shown when present.
 #[derive(Debug, Clone, Default)]
@@ -150,6 +172,28 @@ pub(crate) fn edge_line(from: usize, to: usize, kind: EdgeKind) -> String {
     format!("n{from} -> n{to} [{}]", kind.as_str())
 }
 
+/// A node under its file's line. The kind is spelled out only without a signature.
+pub(crate) fn compact_node_line(
+    g: &CodeGraph,
+    ix: NodeIndex,
+    alias: usize,
+    summary: Option<&str>,
+) -> String {
+    let n = &g.graph()[ix];
+    let sig = signature(n);
+    let sig = match sig.char_indices().nth(COMPACT_SIGNATURE_CHARS) {
+        Some((cut, _)) => format!("{}...", sig[..cut].trim_end_matches('.')),
+        None if sig.is_empty() => kind_label(n.kind).to_owned(),
+        None => sig,
+    };
+    let mut line = format!(" {alias} {}-{} {sig}", n.start_line, n.end_line);
+    if let Some(sum) = summary {
+        line.push_str(" | ");
+        line.push_str(sum);
+    }
+    line
+}
+
 /// Column separators inside free text would shift the columns.
 pub(crate) fn escape(text: &str) -> String {
     text.replace('|', "\\|")
@@ -214,21 +258,85 @@ pub fn render(
         body.push('\n');
     }
 
-    let meta = |tokens: usize| {
+    with_meta(&body, header, nodes.len(), edges.len())
+}
+
+/// Same nodes as [`render`] in the compact format.
+pub fn render_compact(
+    g: &CodeGraph,
+    nodes: &[NodeIndex],
+    header: &Header,
+    summaries: &Summaries,
+) -> String {
+    let mut files: Vec<(&str, Vec<String>)> = Vec::new();
+    let mut file_pos: HashMap<&str, usize> = HashMap::new();
+    for (i, &ix) in nodes.iter().enumerate() {
+        let path = g.graph()[ix].path.as_str();
+        let at = match file_pos.entry(path) {
+            Entry::Occupied(e) => *e.get(),
+            Entry::Vacant(e) => {
+                files.push((path, Vec::new()));
+                *e.insert(files.len() - 1)
+            }
+        };
+        files[at]
+            .1
+            .push(compact_node_line(g, ix, i, summaries.node(g, ix)));
+    }
+    let alias: HashMap<NodeIndex, usize> = nodes.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+    let mut by_kind: BTreeMap<EdgeKind, Vec<(usize, usize)>> = BTreeMap::new();
+    for (from, to, kind) in internal_edges(g, &alias) {
+        if kind != EdgeKind::Contains {
+            by_kind.entry(kind).or_default().push((from, to));
+        }
+    }
+    let edge_count = by_kind.values().map(Vec::len).sum();
+
+    let mut lines = vec![COMPACT_NODES_HEADER.to_owned()];
+    for (path, rows) in files {
+        lines.push(path.to_owned());
+        lines.extend(rows);
+    }
+    if edge_count > 0 {
+        lines.push(COMPACT_EDGES_HEADER.to_owned());
+    }
+    for (kind, edges) in by_kind {
+        lines.push(kind.as_str().to_owned());
+        lines.extend(edge_rows(&edges));
+    }
+    let body = lines.join("\n") + "\n";
+    with_meta(&body, header, nodes.len(), edge_count)
+}
+
+/// ` 0>1,2` rows, or ` 1<0,3` when grouping by target takes fewer rows.
+fn edge_rows(edges: &[(usize, usize)]) -> Vec<String> {
+    let mut by_source: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    let mut by_target: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for (from, to) in edges {
+        by_source.entry(*from).or_default().push(to.to_string());
+        by_target.entry(*to).or_default().push(from.to_string());
+    }
+    let (rows, arrow) = if by_target.len() < by_source.len() {
+        (by_target, '<')
+    } else {
+        (by_source, '>')
+    };
+    rows.into_iter()
+        .map(|(one, many)| format!(" {one}{arrow}{}", many.join(",")))
+        .collect()
+}
+
+fn with_meta(body: &str, header: &Header, nodes: usize, edges: usize) -> String {
+    self_counting(body, |tokens| {
         let tokens = match header.budget {
             Some(b) => format!("{tokens}/{b}"),
             None => tokens.to_string(),
         };
         format!(
             "# META: repo={} | nodes={}/{} | edges={} | tokens={tokens} | truncated={}\n",
-            header.repo,
-            nodes.len(),
-            header.total_nodes,
-            edges.len(),
-            header.truncated
+            header.repo, nodes, header.total_nodes, edges, header.truncated
         )
-    };
-    self_counting(&body, meta)
+    })
 }
 
 /// Prepends `meta(tokens)` where `tokens` is the count of the whole result.
@@ -308,6 +416,46 @@ mod tests {
             "{}",
             dsl.lines().next().unwrap()
         );
+    }
+
+    #[test]
+    fn compact_is_smaller_than_verbose() {
+        let g = fixture();
+        let nodes: Vec<NodeIndex> = g.nodes_by_id().collect();
+        let header = Header {
+            repo: "fixture",
+            total_nodes: nodes.len(),
+            budget: None,
+            truncated: 0,
+        };
+        let summaries = Summaries {
+            nodes: HashMap::from([(g.graph()[nodes[1]].id.clone(), "Handles it".to_owned())]),
+            ..Summaries::default()
+        };
+        let compact = render_compact(&g, &nodes, &header, &summaries);
+        let verbose = render(&g, &nodes, &header, &summaries);
+        let (c, v) = (count_tokens(&compact), count_tokens(&verbose));
+        assert!(c * 10 <= v * 7, "compact {c} vs verbose {v}");
+        assert!(compact.contains(&format!("tokens={c} |")), "{compact}");
+        // Every node is listed once, each path once.
+        for ix in &nodes {
+            let n = &g.graph()[*ix];
+            assert!(n.kind == NodeKind::File || compact.contains(&format!("fn {}(", n.name)));
+        }
+        assert_eq!(compact.matches("src/services/module_3.rs\n").count(), 1);
+        assert!(compact.contains("\nsrc/services/module_0.rs\n 0 1-9 file\n 1 1-1 pub fn"));
+        assert!(compact.contains(" | Handles it\n"));
+        assert!(
+            compact.contains("\n# EDGES (from>to, to<from)\ncalls\n 1>2,11\n"),
+            "{compact}"
+        );
+        assert!(!compact.contains("contains"));
+    }
+
+    #[test]
+    fn edge_rows_group_by_the_shorter_side() {
+        assert_eq!(edge_rows(&[(0, 1), (0, 2), (3, 1)]), [" 0>1,2", " 3>1"]);
+        assert_eq!(edge_rows(&[(1, 0), (2, 0), (3, 0)]), [" 0<1,2,3"]);
     }
 
     #[test]

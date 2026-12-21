@@ -49,6 +49,11 @@ fn semantic_commands_fall_back_when_llm_is_offline() {
     assert!(query.status.success(), "{}", text(&query.stderr));
     let dsl = text(&query.stdout);
     assert!(dsl.starts_with("# META: repo="), "{dsl}");
+    assert!(dsl.contains("\nsrc/lib.rs\n"), "{dsl}");
+    assert!(dsl.contains(" 1-4 pub fn parse(x: &str) -> u32\n"), "{dsl}");
+
+    let verbose = rustiphy(&["query", "parse", "--path", root, "--verbose"]);
+    let dsl = text(&verbose.stdout);
     assert!(dsl.contains("|fn|"), "{dsl}");
     assert!(!dsl.contains("|sum)"), "no summaries without an LLM");
 }
