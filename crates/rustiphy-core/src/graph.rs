@@ -30,6 +30,12 @@ pub type EdgeId = (String, EdgeKind, String);
 /// Names with at least this many candidates get a lazily built index.
 const NAME_INDEX_MIN: usize = 32;
 
+/// Std types whose own methods win over a project trait implemented for them. Sorted.
+const RUST_STD_TYPES: &[&str] = &[
+    "Arc", "BTreeMap", "BTreeSet", "Box", "Cell", "Cow", "HashMap", "HashSet", "Mutex", "Option",
+    "Path", "PathBuf", "Rc", "RefCell", "Result", "RwLock", "String", "Vec", "VecDeque", "str",
+];
+
 /// Rust methods found on most std types, sorted. Called on an untyped receiver
 /// they almost never mean a repository symbol that shares the name.
 const RUST_STD_METHODS: &[&str] = &[
@@ -1098,7 +1104,13 @@ impl<'g> Resolver<'g, '_> {
         let trusted = hint.filter(|h| !member || ctx.known.contains(h));
         // Rust has no `value.free_function()`. Elsewhere the receiver may be an aliased module.
         let guessed = member && trusted.is_none() && ctx.lang == Lang::Rust;
-        if guessed && RUST_STD_METHODS.binary_search(&target).is_ok() {
+        // `Vec::len` is the std method even when a project trait gives `Vec` a `len`,
+        // unless the project defines its own `Vec`.
+        let std_type = ctx.lang == Lang::Rust
+            && trusted.is_some_and(|h| {
+                RUST_STD_TYPES.binary_search(&h).is_ok() && g.by_name(h).is_empty()
+            });
+        if (guessed || std_type) && RUST_STD_METHODS.binary_search(&target).is_ok() {
             return None;
         }
         // `f()` never names a method in Rust either.
@@ -1633,6 +1645,34 @@ mod tests {
     }
 
     #[test]
+    fn std_methods_are_not_project_methods() {
+        let g = build(&[
+            (
+                "src/rows.rs",
+                "pub struct Own; impl Own { pub fn len(&self) {} }\n\
+                 impl Rows for Vec<u8> { fn len(&self) {} fn rows(&self) {} }\n\
+                 impl TryFrom<Own> for dep::DType { fn try_from(o: Own) {} }",
+            ),
+            (
+                "src/use.rs",
+                "use crate::rows::Own;\n\
+                 fn f() { a(Vec::len); a(Vec::rows); a(Own::len); Vec::len(x); DType::try_from(o); }",
+            ),
+        ]);
+        assert_eq!(
+            edges(&g, EdgeKind::Uses),
+            [
+                pair("src/use.rs#f", "src/rows.rs#Own::len"),
+                pair("src/use.rs#f", "src/rows.rs#Vec::rows"),
+            ]
+        );
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [pair("src/use.rs#f", "src/rows.rs#DType::try_from")]
+        );
+    }
+
+    #[test]
     fn calls_stay_within_one_language() {
         let g = build(&[
             ("a.rs", "pub fn len() {}\npub fn boot() {}"),
@@ -1655,6 +1695,7 @@ mod tests {
     #[test]
     fn std_method_list_is_sorted() {
         assert!(RUST_STD_METHODS.is_sorted());
+        assert!(RUST_STD_TYPES.is_sorted());
     }
 
     #[test]
