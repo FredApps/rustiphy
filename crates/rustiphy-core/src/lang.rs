@@ -26,6 +26,12 @@ impl Lang {
         }
     }
 
+    /// Whether code in `self` can name a symbol defined in `other`.
+    pub fn shares_symbols_with(self, other: Self) -> bool {
+        let native = |l| matches!(l, Self::Rust | Self::Python);
+        self == other || !(native(self) || native(other))
+    }
+
     pub fn grammar(self) -> tree_sitter::Language {
         match self {
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),

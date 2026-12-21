@@ -812,9 +812,15 @@ impl<'g> Resolver<'g, '_> {
         if guessed && RUST_STD_METHODS.binary_search(&target).is_ok() {
             return None;
         }
+        // `f()` never names a method in Rust either.
+        let bare = !member && hint.is_none() && ctx.lang == Lang::Rust;
         let ok = |i: &NodeIndex| {
-            let kind = g.graph[*i].kind;
-            accept(kind) && !(guessed && kind == NodeKind::Function)
+            let n = &g.graph[*i];
+            accept(n.kind)
+                && !(guessed && n.kind == NodeKind::Function)
+                && !(bare && n.kind == NodeKind::Method)
+                && Lang::from_path(Path::new(&n.path))
+                    .is_some_and(|l| ctx.lang.shares_symbols_with(l))
         };
         let local: Vec<NodeIndex> = ctx
             .local
@@ -1101,6 +1107,26 @@ mod tests {
             edges(&g, EdgeKind::Calls),
             [pair("a.rs#A::go", "a.rs#A::len")]
         );
+    }
+
+    #[test]
+    fn calls_stay_within_one_language() {
+        let g = build(&[
+            ("a.rs", "pub fn len() {}\npub fn boot() {}"),
+            ("b.py", "def run(x):\n    len(x)\n"),
+            ("c.ts", "export function go() { boot(); draw(); }"),
+            ("d.jsx", "export function draw() {}"),
+        ]);
+        assert_eq!(edges(&g, EdgeKind::Calls), [pair("c.ts#go", "d.jsx#draw")]);
+    }
+
+    #[test]
+    fn bare_rust_call_never_targets_a_method() {
+        let g = build(&[(
+            "a.rs",
+            "struct A; impl Drop for A { fn drop(&mut self) {} }\nfn run(a: A) { drop(a); }",
+        )]);
+        assert!(edges(&g, EdgeKind::Calls).is_empty());
     }
 
     #[test]
