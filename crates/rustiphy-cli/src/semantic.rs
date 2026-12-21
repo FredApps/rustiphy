@@ -46,9 +46,13 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
     let store = open(&root)?;
     let mut g = match store.load_graph()? {
         Some(mut g) => {
-            let changed = reconcile(&mut g, Some(&store), &root)?;
+            let report = reconcile(&mut g, Some(&store), &root)?;
+            for e in &report.errors {
+                eprintln!("[build] skipped: {e}");
+            }
             println!(
-                "[build] index up to date ({changed} files changed) in {:.1} ms",
+                "[build] index up to date ({} files changed) in {:.1} ms",
+                report.changed.len(),
                 ms(started)
             );
             g

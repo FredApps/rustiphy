@@ -83,6 +83,19 @@ impl UpdateStats {
     pub fn is_unchanged(&self) -> bool {
         self.delta == Delta::default()
     }
+
+    /// Adds the changes of another file to this batch.
+    pub(crate) fn merge(&mut self, other: UpdateStats) {
+        self.nodes_added += other.nodes_added;
+        self.nodes_changed += other.nodes_changed;
+        self.nodes_removed += other.nodes_removed;
+        self.edges_added += other.edges_added;
+        self.edges_removed += other.edges_removed;
+        self.communities_recomputed |= other.communities_recomputed;
+        self.delta.files.extend(other.delta.files);
+        self.delta.nodes.extend(other.delta.nodes);
+        self.delta.removed_nodes.extend(other.delta.removed_nodes);
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -170,16 +183,24 @@ impl CodeGraph {
     /// if its content hash changed, removes it if it is gone, excluded,
     /// ignored or too large. Other files are never parsed.
     pub fn update_file(&mut self, root: &Path, rel: &str) -> Result<UpdateStats, CoreError> {
+        let mut st = self.sync_file(root, rel)?;
+        self.refresh_communities(&mut st);
+        Ok(st)
+    }
+
+    /// [`Self::update_file`] without the community pass: callers batch files,
+    /// then call [`Self::refresh_communities`] once.
+    pub(crate) fn sync_file(&mut self, root: &Path, rel: &str) -> Result<UpdateStats, CoreError> {
         let abs = root.join(rel);
         let Some(lang) = Lang::from_path(Path::new(rel)) else {
-            return Ok(self.remove_file(rel));
+            return Ok(self.drop_file(rel));
         };
         let known = self.files.contains_key(rel);
         let meta = fs::metadata(&abs).ok().filter(Metadata::is_file);
         let Some(meta) =
             meta.filter(|_| !scan::is_excluded(rel) && (known || scan::is_indexable(root, rel)))
         else {
-            return Ok(self.remove_file(rel));
+            return Ok(self.drop_file(rel));
         };
         let stamp = Stamp::of(&meta);
         if stamp.is_some() && self.files.get(rel).is_some_and(|s| s.stamp == stamp) {
@@ -187,9 +208,9 @@ impl CodeGraph {
         }
         let src = match scan::read_source(&abs) {
             Ok(src) => src,
-            Err(CoreError::TooLarge { .. }) => return Ok(self.remove_file(rel)),
+            Err(CoreError::TooLarge { .. }) => return Ok(self.drop_file(rel)),
             Err(CoreError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
-                return Ok(self.remove_file(rel));
+                return Ok(self.drop_file(rel));
             }
             Err(e) => return Err(e),
         };
@@ -214,6 +235,13 @@ impl CodeGraph {
 
     /// Drops every node of `rel` and the edges touching them.
     pub fn remove_file(&mut self, rel: &str) -> UpdateStats {
+        let mut st = self.drop_file(rel);
+        self.refresh_communities(&mut st);
+        st
+    }
+
+    /// [`Self::remove_file`] without the community pass.
+    pub(crate) fn drop_file(&mut self, rel: &str) -> UpdateStats {
         if self.files.contains_key(rel) {
             self.replace(rel, None)
         } else {
@@ -343,6 +371,7 @@ impl CodeGraph {
 
     /// Replaces the facts of `path` (`None` removes the file) and re-resolves
     /// the files that depend on names it added, removed or re-kinded.
+    /// Communities are left stale, see [`Self::refresh_communities`].
     fn replace(&mut self, path: &str, new: Option<FileFacts>) -> UpdateStats {
         let mut st = UpdateStats::default();
         let old = self.files.remove(path);
@@ -499,17 +528,22 @@ impl CodeGraph {
             }
         }
 
-        if st.nodes_added + st.nodes_removed + st.edges_added + st.edges_removed > 0 {
-            let fresh = community::detect(self);
-            for (ix, c) in &fresh {
-                if self.communities.get(ix) != Some(c) {
-                    st.delta.nodes.insert(self.graph[*ix].id.clone());
-                }
-            }
-            self.communities = fresh;
-            st.communities_recomputed = true;
-        }
         st
+    }
+
+    /// Recomputes communities when `st` changed the topology, and records the relabeled nodes.
+    pub(crate) fn refresh_communities(&mut self, st: &mut UpdateStats) {
+        if st.nodes_added + st.nodes_removed + st.edges_added + st.edges_removed == 0 {
+            return;
+        }
+        let fresh = community::detect(self);
+        for (ix, c) in &fresh {
+            if self.communities.get(ix) != Some(c) {
+                st.delta.nodes.insert(self.graph[*ix].id.clone());
+            }
+        }
+        self.communities = fresh;
+        st.communities_recomputed = true;
     }
 }
 

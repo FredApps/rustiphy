@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use petgraph::visit::{EdgeRef, IntoEdgeReferences};
-use rustiphy_core::{CodeGraph, EdgeId, GraphStore, Node, scan};
+use rustiphy_core::{CodeGraph, EdgeId, GraphStore, Node, reconcile, scan, sync_paths};
 
 type Snapshot = (Vec<Node>, Vec<EdgeId>, Vec<(String, u32)>);
 
@@ -328,4 +328,83 @@ fn test_malformed_files_do_not_abort_the_scan() {
     assert!(scan.files.iter().any(|f| f.path == "good.rs"));
     let g = CodeGraph::build(&scan.files);
     assert!(g.index_of("good.rs#good").is_some());
+}
+
+/// Three linked files with an index, for the batch tests.
+fn indexed(root: &Path) -> (CodeGraph, GraphStore) {
+    write(root, "a.rs", "pub fn a() { b(); }");
+    write(root, "b.rs", "pub fn b() { c(); }");
+    write(root, "c.rs", "pub fn c() {}");
+    let g = cold(root);
+    let store = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
+    store.save_full_graph(&g, root).unwrap();
+    (g, store)
+}
+
+#[test]
+fn reconcile_batches_match_cold_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (mut g, store) = indexed(root);
+    // Edited, removed and added files that depend on each other, in one batch.
+    write(root, "a.rs", "pub fn a() { d(); b2(); }");
+    write(root, "b.rs", "pub fn b2() { a(); }");
+    fs::remove_file(root.join("c.rs")).unwrap();
+    write(root, "sub/d.rs", "pub fn d() { a(); }");
+
+    let report = reconcile(&mut g, Some(&store), root).unwrap();
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let changed: Vec<&str> = report.changed.iter().map(|f| f.rel.as_str()).collect();
+    assert_eq!(changed, ["a.rs", "b.rs", "c.rs", "sub/d.rs"]);
+    let expected = snapshot(&cold(root));
+    assert_eq!(snapshot(&g), expected);
+    assert_eq!(snapshot(&store.load_graph().unwrap().unwrap()), expected);
+}
+
+#[test]
+fn newly_ignored_file_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (mut g, store) = indexed(root);
+    write(root, ".gitignore", "b.rs\n");
+    let mut watched = store.load_graph().unwrap().unwrap();
+    sync_paths(
+        &mut watched,
+        None,
+        root,
+        [root.join(".gitignore").as_path()],
+    )
+    .unwrap();
+    assert!(!watched.has_file("b.rs"));
+
+    reconcile(&mut g, Some(&store), root).unwrap();
+    assert_eq!(snapshot(&g), snapshot(&cold(root)));
+    assert!(!store.load_graph().unwrap().unwrap().has_file("b.rs"));
+}
+
+/// Windows only: elsewhere an open file can still be read.
+#[cfg(windows)]
+#[test]
+fn locked_file_does_not_abort_load() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (mut g, store) = indexed(root);
+    write(root, "a.rs", "pub fn renamed() {}");
+    write(root, "b.rs", "pub fn b3() {}");
+    let lock = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(root.join("a.rs"))
+        .unwrap();
+
+    let report = reconcile(&mut g, Some(&store), root).unwrap();
+    assert_eq!(report.errors.len(), 1);
+    assert!(g.index_of("a.rs#a").is_some(), "keeps its previous state");
+    assert!(g.index_of("b.rs#b3").is_some(), "the others are updated");
+
+    drop(lock);
+    reconcile(&mut g, Some(&store), root).unwrap();
+    assert_eq!(snapshot(&g), snapshot(&cold(root)));
 }

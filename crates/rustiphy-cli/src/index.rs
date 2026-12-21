@@ -29,7 +29,9 @@ pub fn load(root: &Path) -> Result<(CodeGraph, Option<GraphStore>)> {
         match GraphStore::open_or_create(&db) {
             Ok(store) => {
                 if let Some(mut g) = store.load_graph()? {
-                    reconcile(&mut g, Some(&store), root)?;
+                    for e in reconcile(&mut g, Some(&store), root)?.errors {
+                        eprintln!("[rustiphy] skipped: {e}");
+                    }
                     return Ok((g, Some(store)));
                 }
                 let scan = scan(root)?;

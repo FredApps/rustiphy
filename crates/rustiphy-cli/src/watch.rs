@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use notify_debouncer_mini::notify::RecursiveMode;
 use notify_debouncer_mini::{DebouncedEventBatch, new_debouncer};
 use rustiphy_core::scan;
-use rustiphy_core::{CodeGraph, GraphStore, reconcile, sync_path};
+use rustiphy_core::{CodeGraph, GraphStore, reconcile, sync_paths};
 
 use crate::index::repo_root;
 
@@ -23,10 +23,14 @@ pub async fn run(path: &Path) -> Result<()> {
     let started = Instant::now();
     let mut graph = match store.load_graph()? {
         Some(mut g) => {
-            let changed = reconcile(&mut g, Some(&store), &root)?;
+            let report = reconcile(&mut g, Some(&store), &root)?;
+            for e in &report.errors {
+                eprintln!("[watch] skipped: {e}");
+            }
             println!(
-                "[watch] loaded index ({} files), {changed} changed while stopped, in {}",
+                "[watch] loaded index ({} files), {} changed while stopped, in {}",
                 g.files().count(),
+                report.changed.len(),
                 ms(started)
             );
             g
@@ -71,17 +75,18 @@ pub async fn run(path: &Path) -> Result<()> {
                         // The watcher lost events: only a full re-check is safe.
                         _ => {
                             match reconcile(&mut graph, Some(&store), &root) {
-                                Ok(n) => println!("[watch] rescan: {n} files changed"),
+                                Ok(r) => println!("[watch] rescan: {} files changed", r.changed.len()),
                                 Err(e) => eprintln!("[watch] rescan failed: {e:#}"),
                             }
                             continue;
                         }
                     };
-                    for path in paths {
-                        match sync_path(&mut graph, Some(&store), &root, &path) {
-                            Ok(done) => done.iter().for_each(|f| println!("[watch] {}", f.describe())),
-                            Err(e) => eprintln!("[watch] error on {}: {e:#}", path.display()),
+                    match sync_paths(&mut graph, Some(&store), &root, paths.iter().map(PathBuf::as_path)) {
+                        Ok(r) => {
+                            r.changed.iter().for_each(|f| println!("[watch] {}", f.describe()));
+                            r.errors.iter().for_each(|e| eprintln!("[watch] skipped: {e}"));
                         }
+                        Err(e) => eprintln!("[watch] update failed: {e:#}"),
                     }
                 }
                 Some(Err(e)) => eprintln!("[watch] watcher error: {e}"),

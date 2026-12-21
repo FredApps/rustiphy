@@ -17,4 +17,4 @@ pub use lang::Lang;
 pub use model::{EdgeKind, Node, NodeKind};
 pub use scan::{Scan, scan};
 pub use storage::GraphStore;
-pub use sync::{FileSync, reconcile, sync_path};
+pub use sync::{FileSync, SyncReport, reconcile, sync_paths};

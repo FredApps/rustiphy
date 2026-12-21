@@ -1,11 +1,11 @@
 //! Keeping an in-memory graph, and optionally its store, in line with the disk.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::error::CoreError;
-use crate::graph::{CodeGraph, Delta, UpdateStats};
+use crate::graph::{CodeGraph, UpdateStats};
 use crate::lang::Lang;
 use crate::scan::{is_excluded, relative, source_files};
 use crate::storage::GraphStore;
@@ -38,101 +38,124 @@ impl FileSync {
     }
 }
 
-/// Re-checks every file against its hash, persisting deltas when a store is
-/// given. Returns how many files changed.
+/// Outcome of a batch: the files that changed and those that could not be
+/// read, which keep their previous state.
+#[derive(Debug, Default)]
+pub struct SyncReport {
+    pub changed: Vec<FileSync>,
+    pub errors: Vec<CoreError>,
+}
+
+/// Re-checks every file against its stamp or hash, persisting deltas when a
+/// store is given. Files the walk no longer lists (deleted, newly ignored)
+/// leave the graph.
 pub fn reconcile(
     graph: &mut CodeGraph,
     store: Option<&GraphStore>,
     root: &Path,
-) -> Result<usize, CoreError> {
-    let (files, _) = source_files(root)?;
-    let on_disk: BTreeSet<&str> = files.iter().map(|f| f.rel.as_str()).collect();
-    let gone: Vec<String> = graph
-        .files()
-        .filter(|p| !on_disk.contains(p))
-        .map(str::to_owned)
-        .collect();
-    let mut changed = 0;
-    for rel in on_disk
-        .iter()
-        .copied()
-        .chain(gone.iter().map(String::as_str))
-    {
-        let st = graph.update_file(root, rel)?;
-        if !st.is_unchanged() {
-            if let Some(store) = store {
-                store.apply(graph, &st)?;
-            }
-            changed += 1;
-        }
-    }
-    if let Some(store) = store {
-        let restamped = graph.take_restamped();
-        if restamped != Delta::default() {
-            store.apply(
-                graph,
-                &UpdateStats {
-                    delta: restamped,
-                    ..UpdateStats::default()
-                },
-            )?;
-        }
-    }
-    Ok(changed)
+) -> Result<SyncReport, CoreError> {
+    let targets = all_targets(graph, root)?;
+    sync_batch(graph, store, root, targets)
 }
 
-/// Applies one path reported by a file watcher. It may be a file, a removed
-/// file or a whole directory that appeared or disappeared.
-pub fn sync_path(
+/// Applies the paths reported by a file watcher as one batch. Each may be a
+/// file, a removed file or a whole directory that appeared or disappeared.
+pub fn sync_paths<'a>(
     graph: &mut CodeGraph,
     store: Option<&GraphStore>,
     root: &Path,
-    abs: &Path,
-) -> Result<Vec<FileSync>, CoreError> {
-    if !abs.starts_with(root) {
-        return Ok(Vec::new());
+    paths: impl IntoIterator<Item = &'a Path>,
+) -> Result<SyncReport, CoreError> {
+    let mut targets = BTreeMap::new();
+    // One walk serves every directory of the batch.
+    let mut listed: Option<Vec<String>> = None;
+    for abs in paths {
+        if !abs.starts_with(root) {
+            continue;
+        }
+        let rel = relative(root, abs);
+        // Excluded dirs include .rustiphy, so index writes never loop back here.
+        if rel.is_empty() || is_excluded(&rel) {
+            continue;
+        }
+        if matches!(rel.rsplit('/').next(), Some(".gitignore" | ".ignore")) {
+            // New ignore rules can add or drop any file.
+            targets = all_targets(graph, root)?;
+            break;
+        }
+        let prefix = format!("{rel}/");
+        if abs.is_dir() {
+            // A directory created or moved in brings files that get no event of their own.
+            let files = match &mut listed {
+                Some(files) => files,
+                None => listed.insert(source_files(root)?.0.into_iter().map(|f| f.rel).collect()),
+            };
+            targets.extend(
+                files
+                    .iter()
+                    .filter(|r| r.starts_with(&prefix))
+                    .map(|r| (r.clone(), true)),
+            );
+        } else if !abs.exists() {
+            targets.extend(
+                graph
+                    .files()
+                    .filter(|p| *p == rel || p.starts_with(&prefix))
+                    .map(|p| (p.to_owned(), true)),
+            );
+        } else if Lang::from_path(abs).is_some() {
+            targets.insert(rel, true);
+        }
     }
-    let rel = relative(root, abs);
-    // Excluded dirs include .rustiphy, so index writes never loop back here.
-    if rel.is_empty() || is_excluded(&rel) {
-        return Ok(Vec::new());
-    }
-    let prefix = format!("{rel}/");
-    let targets: Vec<String> = if abs.is_dir() {
-        // A directory created or moved in brings files that get no event of their own.
-        source_files(root)?
-            .0
-            .into_iter()
-            .map(|f| f.rel)
-            .filter(|r| r.starts_with(&prefix))
-            .collect()
-    } else if !abs.exists() {
-        graph
-            .files()
-            .filter(|p| *p == rel || p.starts_with(&prefix))
-            .map(str::to_owned)
-            .collect()
-    } else if Lang::from_path(abs).is_some() {
-        vec![rel]
-    } else {
-        Vec::new()
-    };
-    let mut done = Vec::new();
-    for rel in targets {
+    sync_batch(graph, store, root, targets)
+}
+
+/// Every file on disk, plus the indexed ones the walk no longer lists (`false`).
+fn all_targets(graph: &CodeGraph, root: &Path) -> Result<BTreeMap<String, bool>, CoreError> {
+    let mut targets: BTreeMap<String, bool> =
+        graph.files().map(|p| (p.to_owned(), false)).collect();
+    targets.extend(source_files(root)?.0.into_iter().map(|f| (f.rel, true)));
+    Ok(targets)
+}
+
+/// Brings each target in line with the disk, dropping those marked `false`.
+/// Communities are recomputed and the store written once for the whole batch.
+fn sync_batch(
+    graph: &mut CodeGraph,
+    store: Option<&GraphStore>,
+    root: &Path,
+    targets: BTreeMap<String, bool>,
+) -> Result<SyncReport, CoreError> {
+    let mut report = SyncReport::default();
+    let mut total = UpdateStats::default();
+    for (rel, listed) in targets {
         let started = Instant::now();
-        let stats = graph.update_file(root, &rel)?;
+        let stats = if listed {
+            match graph.sync_file(root, &rel) {
+                Ok(stats) => stats,
+                Err(e) => {
+                    report.errors.push(e);
+                    continue;
+                }
+            }
+        } else {
+            graph.drop_file(&rel)
+        };
         if stats.is_unchanged() {
             continue;
         }
-        if let Some(store) = store {
-            store.apply(graph, &stats)?;
-        }
-        done.push(FileSync {
+        total.merge(stats.clone());
+        report.changed.push(FileSync {
             present: graph.has_file(&rel),
             rel,
             stats,
             took: started.elapsed(),
         });
     }
-    Ok(done)
+    graph.refresh_communities(&mut total);
+    if let Some(store) = store {
+        total.delta.files.extend(graph.take_restamped().files);
+        store.apply(graph, &total)?;
+    }
+    Ok(report)
 }

@@ -25,7 +25,7 @@ use rustiphy_compact::{
     truncate_to_budget,
 };
 use rustiphy_core::scan::read_source;
-use rustiphy_core::{CodeGraph, GraphStore, Lang, reconcile, sync_path};
+use rustiphy_core::{CodeGraph, GraphStore, Lang, reconcile, sync_paths};
 use rustiphy_llm::cached_summaries;
 use serde::Deserialize;
 
@@ -370,30 +370,29 @@ fn watch(state: Arc<RwLock<State>>, root: &Path) -> Result<Debouncer<Recommended
             };
             let mut guard = state.write().unwrap_or_else(|e| e.into_inner());
             let s = &mut *guard;
-            let mut changed = false;
-            let paths: BTreeSet<PathBuf> = match events {
-                DebouncedEventBatch::Events(events) => events.into_iter().map(|e| e.path).collect(),
+            let result = match events {
+                DebouncedEventBatch::Events(events) => {
+                    let paths: BTreeSet<PathBuf> = events.into_iter().map(|e| e.path).collect();
+                    let paths = paths.iter().map(PathBuf::as_path);
+                    sync_paths(&mut s.graph, s.store.as_ref(), &root, paths)
+                }
                 // The watcher lost events: only a full re-check is safe.
-                _ => {
-                    match reconcile(&mut s.graph, s.store.as_ref(), &root) {
-                        Ok(n) => changed = n > 0,
-                        Err(e) => eprintln!("[mcp] rescan failed: {e}"),
-                    }
-                    BTreeSet::new()
+                _ => reconcile(&mut s.graph, s.store.as_ref(), &root),
+            };
+            let report = match result {
+                Ok(report) => report,
+                Err(e) => {
+                    eprintln!("[mcp] update failed: {e}");
+                    continue;
                 }
             };
-            for path in paths {
-                match sync_path(&mut s.graph, s.store.as_ref(), &root, &path) {
-                    Ok(done) => {
-                        for f in &done {
-                            eprintln!("[mcp] {}", f.describe());
-                        }
-                        changed |= !done.is_empty();
-                    }
-                    Err(e) => eprintln!("[mcp] error on {}: {e}", path.display()),
-                }
+            for f in &report.changed {
+                eprintln!("[mcp] {}", f.describe());
             }
-            if changed {
+            for e in &report.errors {
+                eprintln!("[mcp] skipped: {e}");
+            }
+            if !report.changed.is_empty() {
                 s.refresh_summaries();
             }
         }
