@@ -37,6 +37,11 @@ Errors: `thiserror` in libraries, `anyhow` in the CLI only.
   a local or imported symbol) picks among candidates matching it, else no edge. An untyped
   receiver (`user.save()`) resolves only in the current file or imported files. Bare names try
   the current file, imported files, then a unique repo-wide free function. Ambiguity is no edge.
+- Module paths: in Python and JS/TS a relative import names exactly that file (index and
+  `__init__` included), a bare or `@/` path matches any file whose path ends with it.
+- A name imported under an alias resolves to the original symbol. Re-exports (`export ... from`,
+  `export *`, `pub use`, `__init__.py` imports) are followed to the definition, cycles included.
+  A Rust one resolves only the imported name, not its file's methods for untyped receivers.
 - Incremental exactness: a file's resolution reads only its own nodes and nodes named by its
   refs. A name index `name -> referring files` gives exactly the files to re-resolve; edges are
   reference-counted per producing file. Tests compare every incremental step with a cold build.
