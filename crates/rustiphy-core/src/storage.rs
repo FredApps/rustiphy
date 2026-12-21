@@ -19,12 +19,13 @@ use serde::{Deserialize, Serialize};
 use crate::error::CoreError;
 use crate::extract::{FileFacts, RawRef};
 use crate::graph::{CodeGraph, UpdateStats};
+use crate::imports::Export;
 use crate::lang::Lang;
 use crate::model::{Node, NodeKind};
 use crate::scan::Stamp;
 
 /// Bump when a record layout or the resolution rules change; older indexes are then rebuilt.
-pub const SCHEMA_VERSION: &str = "4";
+pub const SCHEMA_VERSION: &str = "5";
 
 const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const FILES: TableDefinition<&str, &[u8]> = TableDefinition::new("files");
@@ -42,6 +43,7 @@ struct FileRecord {
     contains: Vec<(usize, usize)>,
     /// Re-resolved on load: cheaper to store than the edges they produce.
     unresolved_refs: Vec<RawRef>,
+    exports: Vec<Export>,
     stamp: Option<Stamp>,
 }
 
@@ -278,6 +280,7 @@ impl GraphStore {
                 nodes: file_nodes,
                 contains: rec.contains,
                 refs: rec.unresolved_refs,
+                exports: rec.exports,
                 stamp: rec.stamp,
             });
         }
@@ -307,6 +310,7 @@ fn file_record(g: &CodeGraph, path: &str) -> Option<FileRecord> {
             .collect(),
         contains: state.contains.clone(),
         unresolved_refs: state.refs.clone(),
+        exports: state.exports.clone(),
         stamp: state.stamp,
     })
 }

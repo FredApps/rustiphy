@@ -408,3 +408,82 @@ fn locked_file_does_not_abort_load() {
     reconcile(&mut g, Some(&store), root).unwrap();
     assert_eq!(snapshot(&g), snapshot(&cold(root)));
 }
+
+/// Every single-file change must give the graph a cold build gives, including
+/// when the link to the changed symbol goes through re-exports.
+#[test]
+fn reexport_changes_match_cold_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let base = [
+        (
+            "src/lib.rs",
+            "pub use imp::real as shown;\npub use deep::*;",
+        ),
+        ("src/imp.rs", "pub fn real() {}"),
+        ("src/deep.rs", "pub struct Deep;"),
+        (
+            "src/user.rs",
+            "use crate::{shown, Deep};\nfn go() { shown(); }",
+        ),
+        ("ts/index.ts", "export * from './mid';"),
+        ("ts/mid.ts", "export { inner as outer } from './leaf';"),
+        (
+            "ts/leaf.ts",
+            "export function inner() {}\nexport default inner;",
+        ),
+        (
+            "ts/use.ts",
+            "import { outer } from '.';\nimport d from './leaf';\nfunction go() { outer(); d(); }",
+        ),
+        ("py/pkg/__init__.py", "from .impl import run\n"),
+        ("py/pkg/impl.py", "def run(): pass\n"),
+        ("py/app.py", "from pkg import run as r\ndef go(): r()\n"),
+    ];
+    for (rel, src) in base {
+        write(root, rel, src);
+    }
+    let mut g = cold(root);
+    assert!(has_edge(&g, "src/user.rs#go", "src/imp.rs#real"));
+    assert!(has_edge(&g, "src/user.rs", "src/deep.rs#Deep"));
+    assert!(has_edge(&g, "ts/use.ts#go", "ts/leaf.ts#inner"));
+    assert!(has_edge(&g, "py/app.py#go", "py/pkg/impl.py#run"));
+
+    let steps = [
+        ("src/imp.rs", Some("pub fn gone() {}")),
+        ("src/imp.rs", Some("pub fn real() {}")),
+        ("src/lib.rs", Some("pub use imp::real as other;")),
+        (
+            "src/lib.rs",
+            Some("pub use imp::real as shown;\npub use deep::*;"),
+        ),
+        ("src/deep.rs", None),
+        ("src/deep.rs", Some("pub struct Deep;")),
+        ("ts/leaf.ts", Some("export function renamed() {}")),
+        (
+            "ts/leaf.ts",
+            Some("export function inner() {}\nexport default inner;"),
+        ),
+        ("ts/mid.ts", None),
+        (
+            "ts/mid.ts",
+            Some("export { inner as outer } from './leaf';"),
+        ),
+        ("ts/index.ts", Some("export const nothing = 1;")),
+        ("ts/index.ts", Some("export * from './mid';")),
+        ("ts/leaf.ts", None),
+        ("ts/leaf/index.ts", Some("export function inner() {}")),
+        ("py/pkg/__init__.py", Some("")),
+        ("py/pkg/__init__.py", Some("from .impl import *\n")),
+        ("py/pkg/impl.py", Some("def walk(): pass\n")),
+        ("py/pkg/__init__.py", None),
+    ];
+    for (rel, src) in steps {
+        match src {
+            Some(src) => write(root, rel, src),
+            None => fs::remove_file(root.join(rel)).unwrap(),
+        }
+        g.update_file(root, rel).unwrap();
+        assert_eq!(snapshot(&g), snapshot(&cold(root)), "after {rel}: {src:?}");
+    }
+}

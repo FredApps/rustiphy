@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use tree_sitter::Node as Ts;
 
+use crate::imports::{self, Bindings, Export, Imports};
 use crate::lang::Lang;
 use crate::model::{EdgeKind, Node, NodeKind};
 use crate::scan::Stamp;
@@ -29,6 +30,9 @@ pub struct RawRef {
     pub kind: EdgeKind,
     pub target: String,
     pub hint: Option<String>,
+    /// Module the target is imported from (Python, JavaScript): `/src/a/util`
+    /// is exactly that file, `lib/util` any file whose path ends so.
+    pub module: Option<String>,
     pub member: bool,
 }
 
@@ -41,6 +45,7 @@ pub struct FileFacts {
     pub nodes: Vec<Node>,
     pub contains: Vec<(usize, usize)>,
     pub refs: Vec<RawRef>,
+    pub exports: Vec<Export>,
     /// Disk state the file was read at, when known.
     pub stamp: Option<Stamp>,
 }
@@ -52,20 +57,13 @@ struct Target {
 }
 
 impl Target {
-    fn path(name: &str, hint: Option<String>) -> Self {
-        Self {
-            name: name.to_owned(),
-            hint,
-            member: false,
-        }
-    }
-
     fn into_ref(self, source: RefSource, kind: EdgeKind) -> RawRef {
         RawRef {
             source,
             kind,
             target: self.name,
             hint: self.hint,
+            module: None,
             member: self.member,
         }
     }
@@ -83,11 +81,11 @@ enum Item {
         tr: Option<Target>,
     },
     Call(Target),
-    Imports(Vec<Target>),
+    Imports(Imports),
 }
 
-struct Scope {
-    node: usize,
+pub(crate) struct Scope {
+    pub(crate) node: usize,
     prefix: String,
     /// Enclosing type name, substituted for `self`/`this` receivers.
     owner: Option<String>,
@@ -115,8 +113,10 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
         }],
         contains: Vec::new(),
         refs: Vec::new(),
+        exports: Vec::new(),
         stamp: None,
     };
+    let mut bindings = Bindings::default();
     let mut seen: HashMap<String, u32> = HashMap::new();
     let mut scopes = vec![Scope {
         node: 0,
@@ -135,7 +135,7 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
         let mut inner = s;
         let mut descend = true;
         let item = if n.is_named() {
-            classify(lang, n, src, &scopes[s])
+            classify(lang, n, src, path, &scopes[s])
         } else {
             None
         };
@@ -212,13 +212,15 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
             Some(Item::Call(t)) => facts
                 .refs
                 .push(t.into_ref(RefSource::Local(scopes[s].node), EdgeKind::Calls)),
-            Some(Item::Imports(list)) => {
+            Some(Item::Imports(found)) => {
                 let source = scopes[s].node;
-                facts.refs.extend(
-                    list.into_iter()
-                        .map(|t| t.into_ref(RefSource::Local(source), EdgeKind::Imports)),
-                );
-                descend = false;
+                // An `export` statement may wrap a definition.
+                descend = found.list.is_empty();
+                facts.exports.extend(found.exports);
+                for import in found.list {
+                    facts.refs.push(import.to_ref(source));
+                    bindings.add(import);
+                }
             }
             None => {}
         }
@@ -228,6 +230,10 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
         }
         while !cursor.goto_next_sibling() {
             if !cursor.goto_parent() {
+                bindings.apply(lang, &facts.nodes, &mut facts.refs);
+                imports::link_exports(&bindings, &mut facts.exports);
+                facts.exports.sort();
+                facts.exports.dedup();
                 return Some(facts);
             }
             depth_scope.pop();
@@ -272,15 +278,15 @@ fn signature(head: &str) -> String {
     }
 }
 
-fn text<'s>(n: Ts, src: &'s str) -> &'s str {
+pub(crate) fn text<'s>(n: Ts, src: &'s str) -> &'s str {
     &src[n.byte_range()]
 }
 
-fn field<'t>(n: Ts<'t>, name: &str) -> Option<Ts<'t>> {
+pub(crate) fn field<'t>(n: Ts<'t>, name: &str) -> Option<Ts<'t>> {
     n.child_by_field_name(name)
 }
 
-fn named_children(n: Ts) -> Vec<Ts> {
+pub(crate) fn named_children(n: Ts) -> Vec<Ts> {
     let mut cursor = n.walk();
     n.named_children(&mut cursor).collect()
 }
@@ -294,11 +300,11 @@ fn def(kind: NodeKind, n: Ts, src: &str) -> Option<Item> {
     })
 }
 
-fn classify(lang: Lang, n: Ts, src: &str, scope: &Scope) -> Option<Item> {
+fn classify(lang: Lang, n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
     match lang {
         Lang::Rust => rust(n, src, scope),
-        Lang::Python => python(n, src, scope),
-        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js(n, src, scope),
+        Lang::Python => python(n, src, path, scope),
+        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js(n, src, path, scope),
     }
 }
 
@@ -336,7 +342,7 @@ fn heritage_of(f: Ts, src: &str, scope: &Scope) -> Option<Target> {
 }
 
 /// Last segment of a receiver or path; `self`-like receivers map to the enclosing type.
-fn receiver(n: Ts, src: &str, scope: &Scope) -> Option<String> {
+pub(crate) fn receiver(n: Ts, src: &str, scope: &Scope) -> Option<String> {
     let last = match n.kind() {
         "field_expression" => field(n, "field"),
         "attribute" => field(n, "attribute"),
@@ -366,48 +372,13 @@ fn rust(n: Ts, src: &str, scope: &Scope) -> Option<Item> {
             return Some(Item::Impl { ty, tr });
         }
         "call_expression" => return target_of(field(n, "function")?, src, scope).map(Item::Call),
-        "use_declaration" => {
-            let mut out = Vec::new();
-            rust_use(field(n, "argument")?, src, scope, None, &mut out);
-            return Some(Item::Imports(out));
-        }
+        "use_declaration" => return imports::rust(n, src, scope).map(Item::Imports),
         _ => return None,
     };
     def(kind, n, src)
 }
 
-fn rust_use(n: Ts, src: &str, scope: &Scope, hint: Option<String>, out: &mut Vec<Target>) {
-    match n.kind() {
-        "identifier" => out.push(Target::path(text(n, src), hint)),
-        "scoped_identifier" => {
-            if let Some(name) = field(n, "name") {
-                let hint = field(n, "path").and_then(|p| receiver(p, src, scope));
-                out.push(Target::path(text(name, src), hint));
-            }
-        }
-        "use_as_clause" => {
-            if let Some(path) = field(n, "path") {
-                rust_use(path, src, scope, hint, out);
-            }
-        }
-        "scoped_use_list" => {
-            let hint = field(n, "path")
-                .and_then(|p| receiver(p, src, scope))
-                .or(hint);
-            if let Some(list) = field(n, "list") {
-                rust_use(list, src, scope, hint, out);
-            }
-        }
-        "use_list" => {
-            for c in named_children(n) {
-                rust_use(c, src, scope, hint.clone(), out);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn python(n: Ts, src: &str, scope: &Scope) -> Option<Item> {
+fn python(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
     match n.kind() {
         "function_definition" => def(NodeKind::Function, n, src),
         "class_definition" => {
@@ -424,57 +395,14 @@ fn python(n: Ts, src: &str, scope: &Scope) -> Option<Item> {
             Some(item)
         }
         "call" => target_of(field(n, "function")?, src, scope).map(Item::Call),
-        "import_statement" => {
-            let mut cursor = n.walk();
-            let names = n
-                .children_by_field_name("name", &mut cursor)
-                .filter_map(|c| {
-                    let segs = py_segments(c, src);
-                    let (last, rest) = segs.split_last()?;
-                    Some(Target::path(last, rest.last().map(|s| s.to_string())))
-                })
-                .collect();
-            Some(Item::Imports(names))
-        }
-        "import_from_statement" => {
-            let hint = field(n, "module_name")
-                .and_then(|m| py_segments(m, src).last().map(|s| s.to_string()));
-            let mut cursor = n.walk();
-            let names = n
-                .children_by_field_name("name", &mut cursor)
-                .filter_map(|c| {
-                    py_segments(c, src)
-                        .last()
-                        .map(|s| Target::path(s, hint.clone()))
-                })
-                .collect();
-            Some(Item::Imports(names))
+        "import_statement" | "import_from_statement" => {
+            imports::python(n, src, path, scope).map(Item::Imports)
         }
         _ => None,
     }
 }
 
-/// Identifiers of a `dotted_name`, unwrapping aliases and relative imports.
-fn py_segments<'s>(n: Ts, src: &'s str) -> Vec<&'s str> {
-    let dotted = match n.kind() {
-        "aliased_import" => field(n, "name"),
-        "relative_import" => named_children(n)
-            .into_iter()
-            .find(|c| c.kind() == "dotted_name"),
-        _ => Some(n),
-    };
-    dotted
-        .map(|d| {
-            named_children(d)
-                .into_iter()
-                .filter(|c| c.kind() == "identifier")
-                .map(|c| text(c, src))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn js(n: Ts, src: &str, scope: &Scope) -> Option<Item> {
+fn js(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Item> {
     let kind = match n.kind() {
         "function_declaration" | "generator_function_declaration" | "function_signature" => {
             NodeKind::Function
@@ -502,7 +430,9 @@ fn js(n: Ts, src: &str, scope: &Scope) -> Option<Item> {
         }
         "call_expression" => return target_of(field(n, "function")?, src, scope).map(Item::Call),
         "new_expression" => return target_of(field(n, "constructor")?, src, scope).map(Item::Call),
-        "import_statement" => return js_import(n, src),
+        "import_statement" | "export_statement" => {
+            return imports::js(n, src, path).map(Item::Imports);
+        }
         _ => return None,
     };
     let name = match field(n, "name") {
@@ -543,32 +473,6 @@ fn js_heritage(n: Ts, src: &str, scope: &Scope) -> Vec<(EdgeKind, Target)> {
         }
     }
     out
-}
-
-fn js_import(n: Ts, src: &str) -> Option<Item> {
-    let spec = text(field(n, "source")?, src).trim_matches(['"', '\'', '`']);
-    let file = spec.rsplit('/').next().unwrap_or(spec);
-    let stem = file.split('.').next().unwrap_or(file);
-    let hint = (!stem.is_empty()).then(|| stem.to_owned());
-    let mut out = Vec::new();
-    for clause in named_children(n)
-        .into_iter()
-        .filter(|c| c.kind() == "import_clause")
-    {
-        for c in named_children(clause) {
-            match c.kind() {
-                "identifier" => out.push(Target::path(text(c, src), hint.clone())),
-                "named_imports" => out.extend(
-                    named_children(c)
-                        .into_iter()
-                        .filter_map(|s| field(s, "name"))
-                        .map(|s| Target::path(text(s, src), hint.clone())),
-                ),
-                _ => {}
-            }
-        }
-    }
-    Some(Item::Imports(out))
 }
 
 #[cfg(test)]
@@ -793,7 +697,8 @@ export default class { run() { this.go(); } }
             [
                 (file.clone(), "a", Some("util")),
                 (file.clone(), "b", Some("util")),
-                (file.clone(), "def", Some("x")),
+                (file.clone(), "lib", None),
+                (file.clone(), "default", Some("x")),
             ]
         );
         assert_eq!(
@@ -810,7 +715,7 @@ export default class { run() { this.go(); } }
                 ("K.m".into(), "helper", None),
                 ("helper".into(), "m", None),
                 ("helper".into(), "K", None),
-                ("arrow".into(), "fn", Some("ns")),
+                ("arrow".into(), "fn", Some("lib")),
                 ("default.run".into(), "go", Some("default")),
             ]
         );
@@ -837,7 +742,7 @@ const h = function () { g(); };
         );
         assert_eq!(
             refs(&f, EdgeKind::Imports),
-            [("a.js".into(), "y", Some("y"))]
+            [("a.js".into(), "default", Some("y"))]
         );
         assert_eq!(refs(&f, EdgeKind::Inherits), [("A".into(), "B", None)]);
         assert_eq!(

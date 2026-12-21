@@ -1,9 +1,10 @@
 //! Code graph with incremental, per-file updates.
 //!
 //! Invariant: resolving a file's refs reads only the file's own nodes and the
-//! nodes named by its refs (targets, hints, impl types). So when a file
-//! changes, only files whose refs mention an added, removed or re-kinded name
-//! (`referrers`) need re-resolution, and the result equals a cold build.
+//! nodes named by its refs (targets, hints, modules, impl types), directly or
+//! through re-exports. So when a file changes, only files whose refs mention an
+//! added, removed or re-kinded name, or a name re-exporting one, need
+//! re-resolution (`referrers`), and the result equals a cold build.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -15,6 +16,7 @@ use petgraph::stable_graph::{EdgeIndex, NodeIndex, StableDiGraph};
 
 use crate::error::CoreError;
 use crate::extract::{FileFacts, RawRef, RefSource, extract, hash};
+use crate::imports::{Export, STAR, is_module, last_segment};
 use crate::lang::Lang;
 use crate::model::{EdgeKind, Node, NodeKind};
 use crate::scan::Stamp;
@@ -158,6 +160,7 @@ pub(crate) struct FileState {
     pub(crate) nodes: Vec<NodeIndex>,
     pub(crate) contains: Vec<(usize, usize)>,
     pub(crate) refs: Vec<RawRef>,
+    pub(crate) exports: Vec<Export>,
     /// Edges resolved from this file's contains pairs and refs.
     pub(crate) produced: BTreeSet<EdgeKey>,
     /// Disk state the facts were extracted from; `None` forces a re-read.
@@ -182,6 +185,9 @@ pub struct CodeGraph {
     pub(crate) files: BTreeMap<String, FileState>,
     /// Name -> files whose refs mention it as target, hint or impl type.
     referrers: HashMap<String, BTreeSet<String>>,
+    /// Exposed name -> Rust files re-exporting something under it. Other
+    /// languages name the module they import from, so they need no index.
+    exporters: HashMap<String, BTreeSet<String>>,
     /// Edge -> graph index and number of files producing it.
     edges: HashMap<EdgeKey, (EdgeIndex, u32)>,
     communities: HashMap<NodeIndex, u32>,
@@ -415,6 +421,7 @@ impl CodeGraph {
             })
             .collect();
         self.add_referrers(&f.path, &f.refs);
+        self.add_exporters(&f.path, f.lang, &f.exports);
         self.files.insert(
             f.path,
             FileState {
@@ -422,6 +429,7 @@ impl CodeGraph {
                 nodes,
                 contains: f.contains,
                 refs: f.refs,
+                exports: f.exports,
                 produced: BTreeSet::new(),
                 stamp: f.stamp,
             },
@@ -444,6 +452,54 @@ impl CodeGraph {
                 if set.is_empty() {
                     self.referrers.remove(name);
                 }
+            }
+        }
+    }
+
+    fn add_exporters(&mut self, path: &str, lang: Lang, exports: &[Export]) {
+        for e in exports.iter().filter(|_| lang == Lang::Rust) {
+            self.exporters
+                .entry(e.name.clone())
+                .or_default()
+                .insert(path.to_owned());
+        }
+    }
+
+    fn drop_exporters(&mut self, path: &str, exports: &[Export]) {
+        for e in exports {
+            if let Some(set) = self.exporters.get_mut(&e.name) {
+                set.remove(path);
+                if set.is_empty() {
+                    self.exporters.remove(&e.name);
+                }
+            }
+        }
+    }
+
+    /// Adds to `names` every name that re-exports one of them, through any
+    /// number of hops. Returns true when a wildcard is involved: it may expose
+    /// anything, so every file is concerned.
+    fn close_over_exports(&self, names: &mut BTreeSet<String>, changed: &[Export]) -> bool {
+        let all = || {
+            let kept = self.files.values().flat_map(|s| &s.exports);
+            kept.chain(changed)
+        };
+        loop {
+            let mut grown = false;
+            for e in all() {
+                let module = e.module.as_deref().map(last_segment);
+                let hit = names.contains(&e.target) || module.is_some_and(|m| names.contains(m));
+                if !hit || names.contains(&e.name) {
+                    continue;
+                }
+                if e.name == STAR {
+                    return true;
+                }
+                names.insert(e.name.clone());
+                grown = true;
+            }
+            if !grown {
+                return false;
             }
         }
     }
@@ -515,14 +571,34 @@ impl CodeGraph {
             .flat_map(|f| f.nodes.iter().zip(&new_free))
             .map(|(n, &fr)| (n.id.clone(), n.kind, n.name.clone(), fr))
             .collect();
-        let affected: BTreeSet<String> = old_sigs
+        let mut affected: BTreeSet<String> = old_sigs
             .symmetric_difference(&new_sigs)
             .map(|s| s.2.clone())
             .collect();
-        let redo: BTreeSet<String> = affected
-            .iter()
-            .filter_map(|n| self.referrers.get(n))
-            .flatten()
+        let old_exports: BTreeSet<&Export> = old.iter().flat_map(|s| &s.exports).collect();
+        let new_exports: BTreeSet<&Export> = new.iter().flat_map(|f| &f.exports).collect();
+        let changed_exports: Vec<Export> = old_exports
+            .symmetric_difference(&new_exports)
+            .map(|&e| e.clone())
+            .collect();
+        affected.extend(changed_exports.iter().map(|e| e.name.clone()));
+        // The file's own exports count too: `self.files` no longer holds it.
+        let own: Vec<Export> = old_exports
+            .union(&new_exports)
+            .map(|&e| e.clone())
+            .collect();
+        let everything = affected.contains(STAR) || self.close_over_exports(&mut affected, &own);
+        let candidates: BTreeSet<&String> = if everything {
+            self.files.keys().collect()
+        } else {
+            let names = affected.iter();
+            names
+                .filter_map(|n| self.referrers.get(n))
+                .flatten()
+                .collect()
+        };
+        let redo: BTreeSet<String> = candidates
+            .into_iter()
             .filter(|p| p.as_str() != path && self.files.contains_key(p.as_str()))
             .cloned()
             .collect();
@@ -564,6 +640,7 @@ impl CodeGraph {
             .collect();
         if let Some(old) = &old {
             self.drop_referrers(path, &old.refs);
+            self.drop_exporters(path, &old.exports);
         }
         match new {
             Some(f) => {
@@ -595,6 +672,7 @@ impl CodeGraph {
                     nodes.push(ix);
                 }
                 self.add_referrers(path, &f.refs);
+                self.add_exporters(path, f.lang, &f.exports);
                 self.files.insert(
                     path.to_owned(),
                     FileState {
@@ -602,6 +680,7 @@ impl CodeGraph {
                         nodes,
                         contains: f.contains,
                         refs: f.refs,
+                        exports: f.exports,
                         produced,
                         stamp: f.stamp,
                     },
@@ -677,7 +756,8 @@ fn ref_names(r: &RawRef) -> impl Iterator<Item = &str> {
         RefSource::Named(ty) => Some(ty.as_str()),
         RefSource::Local(_) => None,
     };
-    [Some(r.target.as_str()), r.hint.as_deref(), named]
+    let module = r.module.as_deref().map(last_segment);
+    [Some(r.target.as_str()), r.hint.as_deref(), module, named]
         .into_iter()
         .flatten()
 }
@@ -735,6 +815,16 @@ impl<'g> Resolver<'g, '_> {
         let (imports, others): (Vec<&RawRef>, Vec<&RawRef>) =
             state.refs.iter().partition(|r| r.kind == EdgeKind::Imports);
         for r in &imports {
+            if let Some(module) = &r.module {
+                ctx.known.insert(&r.target);
+                ctx.known.extend(r.hint.as_deref());
+                let files = self.module_files(module, ctx.lang);
+                if !files.is_empty() || module.starts_with('/') {
+                    ctx.imported
+                        .extend(files.iter().map(|&i| g.graph[i].path.as_str()));
+                    continue;
+                }
+            }
             for name in [Some(r.target.as_str()), r.hint.as_deref()]
                 .into_iter()
                 .flatten()
@@ -749,13 +839,19 @@ impl<'g> Resolver<'g, '_> {
                 );
             }
         }
-        let resolved: Vec<(&RawRef, NodeIndex)> = imports
+        let direct: Vec<(&RawRef, Option<NodeIndex>)> = imports
             .into_iter()
-            .filter_map(|r| Some((r, self.resolve_ref(r, &ctx)?)))
+            .map(|r| (r, self.resolve_direct(r, &ctx)))
             .collect();
-        for &(_, to) in &resolved {
+        // Only direct imports open their file to guesses on untyped receivers: with
+        // re-exports, `tensor.dtype()` would match any type of the crate behind them.
+        for to in direct.iter().filter_map(|&(_, to)| to) {
             ctx.imported.insert(g.graph[to].path.as_str());
         }
+        let resolved: Vec<(&RawRef, NodeIndex)> = direct
+            .into_iter()
+            .filter_map(|(r, to)| Some((r, to.or_else(|| self.resolve_reexport(r, &ctx))?)))
+            .collect();
         let resolved = resolved.into_iter().chain(
             others
                 .into_iter()
@@ -776,21 +872,204 @@ impl<'g> Resolver<'g, '_> {
         out
     }
 
-    fn resolve_ref(&mut self, r: &RawRef, ctx: &FileCtx) -> Option<NodeIndex> {
+    fn resolve_ref(&mut self, r: &'g RawRef, ctx: &FileCtx) -> Option<NodeIndex> {
+        self.resolve_direct(r, ctx)
+            .or_else(|| self.resolve_reexport(r, ctx))
+    }
+
+    fn resolve_direct(&mut self, r: &'g RawRef, ctx: &FileCtx) -> Option<NodeIndex> {
         let g = self.g;
+        if let Some(module) = &r.module {
+            let mut files = self.module_files(module, ctx.lang);
+            if files.is_empty() && ctx.lang == Lang::Python && r.kind == EdgeKind::Imports {
+                // A package without `__init__.py`: only its submodules can be imported.
+                files = self.module_files(&format!("{module}/{}", r.target), ctx.lang);
+            }
+            if !files.is_empty() || module.starts_with('/') {
+                let (mut seen, mut hits) = (HashSet::new(), BTreeSet::new());
+                for &file in &files {
+                    self.exposed_by(file, &r.target, r.kind, &mut seen, &mut hits);
+                }
+                // A symbol the graph does not hold still ties the two files together.
+                if hits.is_empty() && r.kind == EdgeKind::Imports {
+                    hits.extend(files);
+                }
+                return unique(hits.into_iter());
+            }
+        }
         let global = |i: NodeIndex| match r.kind {
             EdgeKind::Calls => g.free.contains(&i),
             EdgeKind::Imports => matches!(g.graph[i].kind, NodeKind::File | NodeKind::Module),
             _ => false,
         };
-        self.resolve(
-            &r.target,
-            r.hint.as_deref(),
-            r.member,
-            ctx,
-            &|k| r.kind.accepts(k),
-            &global,
-        )
+        let accept = |k| r.kind.accepts(k);
+        let hint = r.hint.as_deref();
+        self.resolve(&r.target, hint, r.member, ctx, &accept, &global)
+    }
+
+    /// Rust only: a name found nowhere directly may come from a `pub use`.
+    fn resolve_reexport(&mut self, r: &'g RawRef, ctx: &FileCtx) -> Option<NodeIndex> {
+        if r.member || ctx.lang != Lang::Rust {
+            return None;
+        }
+        let g = self.g;
+        let accept = |k| r.kind.accepts(k);
+        // An import says where to look; a bare call must not pick among namesakes.
+        let import = r.kind == EdgeKind::Imports;
+        let named = |&i: &NodeIndex| accept(g.graph[i].kind) && is_rust(&g.graph[i]);
+        if ctx.local.contains_key(r.target.as_str())
+            || !import && g.by_name(&r.target).iter().any(named)
+        {
+            return None;
+        }
+        let mut hits = BTreeSet::new();
+        self.rust_exports(
+            (&r.target, r.hint.as_deref()),
+            r.kind,
+            import,
+            &mut HashSet::new(),
+            &mut hits,
+        );
+        unique(hits.into_iter())
+    }
+
+    /// File nodes of a Python or JavaScript module.
+    fn module_files(&self, module: &str, lang: Lang) -> Vec<NodeIndex> {
+        let g = self.g;
+        g.by_name(last_segment(module))
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let n = &g.graph[i];
+                n.kind == NodeKind::File
+                    && is_module(&n.path, module)
+                    && Lang::from_path(Path::new(&n.path))
+                        .is_some_and(|l| lang.shares_symbols_with(l))
+            })
+            .collect()
+    }
+
+    /// What `target` means for a file importing it from `file`: a top-level
+    /// definition, else a re-export, else a submodule.
+    /// `seen` ends cycles and keeps diamonds of wildcards linear.
+    fn exposed_by(
+        &self,
+        file: NodeIndex,
+        target: &'g str,
+        kind: EdgeKind,
+        seen: &mut HashSet<(NodeIndex, &'g str)>,
+        hits: &mut BTreeSet<NodeIndex>,
+    ) {
+        if !seen.insert((file, target)) {
+            return;
+        }
+        let g = self.g;
+        let path = g.graph[file].path.as_str();
+        // Overloads and conditional definitions are one symbol: the first id stands for it.
+        let own = g
+            .by_name(target)
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let n = &g.graph[i];
+                n.path == path && n.qualified_name == target && kind.accepts(n.kind)
+            })
+            .min_by(|&a, &b| g.graph[a].id.cmp(&g.graph[b].id));
+        if let Some(own) = own {
+            hits.insert(own);
+            return;
+        }
+        let state = &g.files[path];
+        let named = state.exports.iter().filter(|e| e.name == target);
+        // `export *` leaves the default export out.
+        let stars = state
+            .exports
+            .iter()
+            .filter(|e| e.name == STAR && target != "default");
+        let before = hits.len();
+        for (e, wanted) in named
+            .map(|e| (e, e.target.as_str()))
+            .chain(stars.map(|e| (e, target)))
+        {
+            match &e.module {
+                Some(module) => {
+                    for from in self.module_files(module, state.lang) {
+                        self.exposed_by(from, wanted, kind, seen, hits);
+                    }
+                }
+                None if wanted != target => {
+                    self.exposed_by(file, wanted, kind, seen, hits);
+                }
+                None => {}
+            }
+        }
+        if hits.len() > before {
+            return;
+        }
+        if state.lang == Lang::Python && kind == EdgeKind::Imports {
+            let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+            if path.ends_with("__init__.py") {
+                let module = if dir.is_empty() {
+                    format!("/{target}")
+                } else {
+                    format!("/{dir}/{target}")
+                };
+                hits.extend(self.module_files(&module, state.lang));
+            }
+        }
+    }
+
+    /// Follows `pub use`: files exposing `target`, limited to those with a path
+    /// segment `hint` when the reference has one.
+    fn rust_exports(
+        &mut self,
+        (target, hint): (&'g str, Option<&'g str>),
+        kind: EdgeKind,
+        stars: bool,
+        seen: &mut HashSet<(&'g str, Option<&'g str>)>,
+        hits: &mut BTreeSet<NodeIndex>,
+    ) {
+        if !seen.insert((target, hint)) {
+            return;
+        }
+        let g = self.g;
+        let names = [
+            Some(target),
+            (stars && !g.by_name(target).is_empty()).then_some(STAR),
+        ];
+        for name in names.into_iter().flatten() {
+            for path in g.exporters.get(name).into_iter().flatten() {
+                if hint.is_some_and(|h| !path.split(['/', '.']).any(|s| same_crate_name(s, h))) {
+                    continue;
+                }
+                for e in g.files[path].exports.iter().filter(|e| e.name == name) {
+                    let wanted = if name == STAR { target } else { &e.target };
+                    let from = e.hint.as_deref();
+                    let found: Vec<NodeIndex> = match from {
+                        Some(h) => self.hinted(wanted, h),
+                        None => g.by_name(wanted).to_vec(),
+                    };
+                    let found: Vec<NodeIndex> = found
+                        .into_iter()
+                        .filter(|&i| {
+                            let n = &g.graph[i];
+                            // `pub use a::*` exposes what `a` holds, not `a`.
+                            let itself =
+                                name == STAR && matches!(n.kind, NodeKind::File | NodeKind::Module);
+                            kind.accepts(n.kind)
+                                && n.kind != NodeKind::Method
+                                && !itself
+                                && is_rust(n)
+                        })
+                        .collect();
+                    // Without a hint every wildcard is already visited here.
+                    if found.is_empty() && (name != STAR || hint.is_some()) {
+                        self.rust_exports((wanted, from), kind, stars, seen, hits);
+                    }
+                    hits.extend(found);
+                }
+            }
+        }
     }
 
     /// Resolution order: a trusted qualifier (path, `self`, or a known
@@ -918,6 +1197,19 @@ impl<'g> Resolver<'g, '_> {
 fn unique(mut pool: impl Iterator<Item = NodeIndex>) -> Option<NodeIndex> {
     let first = pool.next()?;
     pool.next().is_none().then_some(first)
+}
+
+fn is_rust(n: &Node) -> bool {
+    Lang::from_path(Path::new(&n.path)) == Some(Lang::Rust)
+}
+
+/// Cargo turns the dashes of a crate directory into underscores.
+fn same_crate_name(segment: &str, name: &str) -> bool {
+    segment.len() == name.len()
+        && segment
+            .bytes()
+            .zip(name.bytes())
+            .all(|(a, b)| a == b || (a == b'-' && b == b'_'))
 }
 
 fn segments(n: &Node) -> impl Iterator<Item = &str> {
@@ -1109,6 +1401,163 @@ mod tests {
             edges(&g, EdgeKind::Calls),
             [pair("a.rs#A::go", "a.rs#A::len")]
         );
+    }
+
+    #[test]
+    fn rust_aliases_and_reexports_resolve() {
+        let g = build(&[
+            (
+                "my-lib/src/lib.rs",
+                "mod imp;\npub use imp::real_fn as public_fn;\npub use imp::Engine;\npub use imp::*;",
+            ),
+            (
+                "my-lib/src/imp.rs",
+                "pub fn real_fn() {}\npub struct Engine; impl Engine { pub fn new() {} }\npub struct Star;",
+            ),
+            (
+                "app/src/main.rs",
+                "use my_lib::{public_fn, Star};\nuse my_lib::Engine as Eng;\n\
+                 use my_lib::imp::{self, real_fn as rf};\n\
+                 fn a() { public_fn(); }\nfn b() { rf(); }\nfn c() { Eng::new(); }",
+            ),
+        ]);
+        let imp = |s: &str| format!("my-lib/src/imp.rs{s}");
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [
+                pair("app/src/main.rs#a", &imp("#real_fn")),
+                pair("app/src/main.rs#b", &imp("#real_fn")),
+                pair("app/src/main.rs#c", &imp("#Engine::new")),
+            ]
+        );
+        let imports: Vec<String> = edges(&g, EdgeKind::Imports)
+            .into_iter()
+            .filter(|(from, _)| from.starts_with("app"))
+            .map(|(_, to)| to)
+            .collect();
+        assert_eq!(
+            imports,
+            [imp(""), imp("#Engine"), imp("#Star"), imp("#real_fn")]
+        );
+    }
+
+    #[test]
+    fn rust_wildcard_does_not_expose_its_own_module() {
+        let g = build(&[
+            ("src/cuda/mod.rs", "mod graph;\npub use graph::*;"),
+            ("src/cuda/graph.rs", "pub fn a() {}"),
+            ("src/draft/mod.rs", "mod graph;\nuse graph::*;"),
+            ("src/draft/graph.rs", "pub fn b() {}"),
+        ]);
+        let wrong = pair("src/draft/mod.rs", "src/cuda/graph.rs");
+        assert!(!edges(&g, EdgeKind::Imports).contains(&wrong));
+    }
+
+    #[test]
+    fn rust_wildcard_of_an_external_module_has_no_target() {
+        let g = build(&[
+            ("src/core.rs", "pub fn a() {}"),
+            ("src/x.rs", "use dep::core::*;"),
+            ("src/y.rs", "use crate::core::*;"),
+        ]);
+        assert_eq!(
+            edges(&g, EdgeKind::Imports),
+            [pair("src/y.rs", "src/core.rs")]
+        );
+    }
+
+    #[test]
+    fn rust_reexports_do_not_widen_receiver_guesses() {
+        let g = build(&[
+            ("my-lib/src/lib.rs", "mod imp;\npub use imp::Builder;"),
+            (
+                "my-lib/src/imp.rs",
+                "pub struct Builder; impl Builder { pub fn dtype(&self) {} }",
+            ),
+            (
+                "app/src/main.rs",
+                "use my_lib::Builder;\nfn a(_: Builder, t: Tensor) { t.dtype(); }",
+            ),
+        ]);
+        assert!(edges(&g, EdgeKind::Calls).is_empty());
+    }
+
+    #[test]
+    fn typescript_modules_resolve_by_path() {
+        let g = build(&[
+            (
+                "a/util.ts",
+                "export function fmt() {}\nfunction main() {}\nexport default main;",
+            ),
+            ("b/util.ts", "export function fmt() {}"),
+            (
+                "a/index.ts",
+                "export * from './util';\nexport { fmt as format, default as run } from './util';\nexport * as all from './util';",
+            ),
+            (
+                "a/use.ts",
+                "import { fmt } from './util';\nimport { fmt as f2 } from '../b/util.js';\n\
+                 import { format, run } from '.';\nimport { fmt as f3 } from '@/a';\n\
+                 import go from './util';\nimport * as U from '../b/util';\n\
+                 function c1() { fmt(); }\nfunction c2() { f2(); }\nfunction c3() { format(); }\n\
+                 function c4() { run(); }\nfunction c5() { f3(); }\nfunction c6() { go(); }\n\
+                 function c7() { U.fmt(); }\nfunction c8() { missing(); }",
+            ),
+        ]);
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [
+                pair("a/use.ts#c1", "a/util.ts#fmt"),
+                pair("a/use.ts#c2", "b/util.ts#fmt"),
+                pair("a/use.ts#c3", "a/util.ts#fmt"),
+                pair("a/use.ts#c4", "a/util.ts#main"),
+                pair("a/use.ts#c5", "a/util.ts#fmt"),
+                pair("a/use.ts#c6", "a/util.ts#main"),
+                pair("a/use.ts#c7", "b/util.ts#fmt"),
+            ]
+        );
+    }
+
+    #[test]
+    fn python_modules_resolve_by_path() {
+        let g = build(&[
+            ("pkg/__init__.py", "from .util import helper\n"),
+            ("pkg/util.py", "def helper(): pass\ndef other(): pass\n"),
+            ("alt/util.py", "def helper(): pass\n"),
+            (
+                "main.py",
+                "from pkg.util import helper as h\nfrom pkg import helper\nimport pkg.util as u\n\
+                 from pkg import util\n\
+                 def a(): h()\ndef b(): helper()\ndef c(): u.other()\ndef d(): util.other()\n",
+            ),
+            ("alt/zed.py", "from . import util\ndef z(): util.helper()\n"),
+        ]);
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [
+                pair("alt/zed.py#z", "alt/util.py#helper"),
+                pair("main.py#a", "pkg/util.py#helper"),
+                pair("main.py#b", "pkg/util.py#helper"),
+                pair("main.py#c", "pkg/util.py#other"),
+                pair("main.py#d", "pkg/util.py#other"),
+            ]
+        );
+    }
+
+    #[test]
+    fn export_cycles_end() {
+        let g = build(&[
+            (
+                "a.ts",
+                "export * from './b';\nexport { x as x } from './b';",
+            ),
+            ("b.ts", "export * from './a';"),
+            ("c.ts", "import { x } from './a';\nfunction f() { x(); }"),
+            ("l.rs", "pub use m::y;"),
+            ("m.rs", "pub use l::y;"),
+            ("n.rs", "use l::y;\nfn f() { y(); }"),
+        ]);
+        assert!(edges(&g, EdgeKind::Calls).is_empty());
     }
 
     #[test]

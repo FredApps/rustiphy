@@ -4,6 +4,7 @@ pub mod community;
 pub mod error;
 pub mod extract;
 pub mod graph;
+mod imports;
 pub mod lang;
 pub mod model;
 pub mod scan;
