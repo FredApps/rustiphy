@@ -32,6 +32,16 @@ use serde::Deserialize;
 use crate::index::{self, repo_name, repo_root};
 
 const DEBOUNCE: Duration = Duration::from_millis(150);
+/// Upper bounds on what one call may ask for, so no answer floods an agent's context.
+const MAX_DEPTH: usize = 6;
+const MAX_ROWS: usize = 100;
+const MAX_BUDGET: usize = 8000;
+/// Below this not even the headers fit.
+const MIN_BUDGET: usize = 100;
+
+fn budget(asked: Option<usize>, default: usize) -> usize {
+    asked.unwrap_or(default).clamp(MIN_BUDGET, MAX_BUDGET)
+}
 
 struct State {
     root: PathBuf,
@@ -60,6 +70,7 @@ pub struct RustiphyMcp {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct MapParams {
     #[schemars(description = "Largest communities to list (default 20)")]
     max_communities: Option<usize>,
@@ -68,10 +79,11 @@ struct MapParams {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SliceParams {
     #[schemars(description = "Symbol names, qualified names (Foo::bar), node ids or file paths")]
     symbols: Vec<String>,
-    #[schemars(description = "Hops from the symbols (default 2)")]
+    #[schemars(description = "Hops from the symbols (default 2, at most 6)")]
     depth: Option<usize>,
     #[schemars(description = "Hard cap on output tokens (default 900)")]
     token_budget: Option<usize>,
@@ -82,6 +94,7 @@ struct SliceParams {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SkeletonParams {
     #[schemars(description = "File path relative to the repository root")]
     file: String,
@@ -92,26 +105,28 @@ struct SkeletonParams {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct CallersParams {
     #[schemars(description = "Symbol whose callers, importers and containers you need")]
     symbol: String,
-    #[schemars(description = "Hops upstream (default 2)")]
+    #[schemars(description = "Hops upstream (default 2, at most 6)")]
     depth: Option<usize>,
     #[schemars(description = "Hard cap on output tokens (default 700)")]
     token_budget: Option<usize>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SearchParams {
     #[schemars(
-        description = "Case-insensitive text matched against names, qualified names and signatures"
+        description = "Case-insensitive words, all matched against names, qualified names and signatures"
     )]
     query: String,
     #[schemars(
         description = "Only this kind: fn, method, struct, class, enum, trait, iface, type, mod, file"
     )]
     kind: Option<String>,
-    #[schemars(description = "Maximum rows (default 20)")]
+    #[schemars(description = "Maximum rows (default 20, at most 100)")]
     limit: Option<usize>,
     #[schemars(description = "Only files under this path prefix, such as crates/core/")]
     path: Option<String>,
@@ -148,12 +163,15 @@ impl RustiphyMcp {
         direction: TraversalDirection,
         verbose: bool,
     ) -> Result<CallToolResult, McpError> {
+        if seeds.is_empty() || seeds.iter().any(|s| s.trim().is_empty()) {
+            return fail("name at least one symbol, and no empty ones".to_owned());
+        }
         let s = self.read();
         let r = slice_subgraph(
             &s.graph,
             &SliceQuery {
                 seeds,
-                max_depth,
+                max_depth: max_depth.min(MAX_DEPTH),
                 token_budget,
                 direction,
                 repo: s.repo.clone(),
@@ -161,20 +179,20 @@ impl RustiphyMcp {
                 summaries: s.summaries.clone(),
             },
         );
-        if r.seeds.is_empty() {
-            return fail(format!(
+        let mut notes = r.ambiguous;
+        if !r.unresolved.is_empty() {
+            notes.push(format!(
                 "no symbol matches {}; try search_symbols",
                 r.unresolved.join(", ")
             ));
         }
-        let mut content = vec![ContentBlock::text(r.dsl)];
-        if !r.unresolved.is_empty() {
-            content.push(ContentBlock::text(format!(
-                "unresolved: {}",
-                r.unresolved.join(", ")
-            )));
+        if r.seeds.is_empty() {
+            return fail(notes.join("\n"));
         }
-        Ok(CallToolResult::success(content))
+        let blocks = std::iter::once(r.dsl).chain(notes);
+        Ok(CallToolResult::success(
+            blocks.map(ContentBlock::text).collect(),
+        ))
     }
 
     #[tool(
@@ -190,7 +208,7 @@ impl RustiphyMcp {
             &s.summaries,
             &s.repo,
             p.max_communities.unwrap_or(20),
-            p.token_budget.unwrap_or(900),
+            budget(p.token_budget, 900),
         ))
     }
 
@@ -214,7 +232,7 @@ impl RustiphyMcp {
         self.slice(
             p.symbols,
             p.depth.unwrap_or(2),
-            p.token_budget.unwrap_or(900),
+            budget(p.token_budget, 900),
             direction,
             p.verbose.unwrap_or(false),
         )
@@ -240,7 +258,7 @@ impl RustiphyMcp {
         };
         match skeletonize_file(&src, lang, &p.focus_symbols.unwrap_or_default()) {
             Ok(r) => {
-                let (code, omitted) = truncate_to_budget(&r.code, p.token_budget.unwrap_or(3000));
+                let (code, omitted) = truncate_to_budget(&r.code, budget(p.token_budget, 3000));
                 let mut note = format!(
                     "[skeleton] {}: {} -> {} tokens (-{:.1}%)",
                     p.file, r.original_tokens, r.skeleton_tokens, r.reduction_pct
@@ -269,7 +287,7 @@ impl RustiphyMcp {
         self.slice(
             vec![p.symbol],
             p.depth.unwrap_or(2),
-            p.token_budget.unwrap_or(700),
+            budget(p.token_budget, 700),
             TraversalDirection::Callers,
             false,
         )
@@ -282,6 +300,9 @@ impl RustiphyMcp {
         &self,
         Parameters(p): Parameters<SearchParams>,
     ) -> Result<CallToolResult, McpError> {
+        if p.query.trim().is_empty() {
+            return fail("query is empty; use get_architecture_map for an overview".to_owned());
+        }
         let s = self.read();
         ok(search_symbols(
             &s.graph,
@@ -291,7 +312,7 @@ impl RustiphyMcp {
                 path: p.path.as_deref(),
                 lang: p.lang.as_deref(),
             },
-            p.limit.unwrap_or(20),
+            p.limit.unwrap_or(20).min(MAX_ROWS),
         ))
     }
 }

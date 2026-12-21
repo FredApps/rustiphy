@@ -15,6 +15,12 @@ use rustiphy_core::{CodeGraph, EdgeKind};
 use crate::dsl::{self, Header, Summaries};
 use crate::tokens::count_tokens;
 
+/// A seed matching more symbols than this is reported instead of expanded: a
+/// slice around unrelated namesakes is noise.
+const MAX_SEED_MATCHES: usize = 5;
+/// Ids listed for an ambiguous seed.
+const LISTED_MATCHES: usize = 10;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TraversalDirection {
     #[default]
@@ -66,6 +72,8 @@ pub struct SliceResult {
     pub seeds: Vec<NodeIndex>,
     /// Seeds that matched nothing.
     pub unresolved: Vec<String>,
+    /// Seeds left out because they match too many symbols, with the ids to choose from.
+    pub ambiguous: Vec<String>,
     /// Nodes reachable within `max_depth`, seeds included.
     pub candidates: usize,
     /// `candidates - nodes.len()`: left out by the budget.
@@ -75,10 +83,15 @@ pub struct SliceResult {
 pub fn slice_subgraph(g: &CodeGraph, q: &SliceQuery) -> SliceResult {
     let mut seeds: Vec<NodeIndex> = Vec::new();
     let mut unresolved = Vec::new();
+    let mut ambiguous = Vec::new();
     for s in &q.seeds {
         let found = resolve_seed(g, s);
         if found.is_empty() {
             unresolved.push(s.clone());
+        }
+        if found.len() > MAX_SEED_MATCHES {
+            ambiguous.push(ambiguity(g, s, found));
+            continue;
         }
         for ix in found {
             if !seeds.contains(&ix) {
@@ -198,6 +211,7 @@ pub fn slice_subgraph(g: &CodeGraph, q: &SliceQuery) -> SliceResult {
                 nodes: included,
                 seeds,
                 unresolved,
+                ambiguous,
                 candidates: total,
                 truncated_count: truncated,
             };
@@ -230,6 +244,31 @@ fn edges_to_included(
         .filter(|e| e.source() != v)
         .filter_map(|e| alias.get(&e.source()).map(|&from| (from, me, *e.weight())));
     out.chain(inc).collect()
+}
+
+/// `new matches 12 symbols, pass one of these ids:` and the most connected ones.
+fn ambiguity(g: &CodeGraph, seed: &str, mut found: Vec<NodeIndex>) -> String {
+    let total = found.len();
+    // Stable sort keeps id order among equal degrees.
+    found.sort_by_key(|&ix| Reverse(degree(g, ix)));
+    let ids: Vec<&str> = found
+        .iter()
+        .take(LISTED_MATCHES)
+        .map(|&ix| g.graph()[ix].id.as_str())
+        .collect();
+    let rest = match total - ids.len() {
+        0 => String::new(),
+        n => format!("\n({n} more, narrow with search_symbols)"),
+    };
+    format!(
+        "{seed} matches {total} symbols, pass one of these ids:\n{}{rest}",
+        ids.join("\n")
+    )
+}
+
+fn degree(g: &CodeGraph, ix: NodeIndex) -> usize {
+    g.graph().edges_directed(ix, Direction::Outgoing).count()
+        + g.graph().edges_directed(ix, Direction::Incoming).count()
 }
 
 fn resolve_seed(g: &CodeGraph, seed: &str) -> Vec<NodeIndex> {
@@ -310,14 +349,10 @@ fn rank(
         frontier = next.keys().copied().collect();
         found.extend(next.into_iter().map(|(v, r)| (v, (depth, r))));
     }
-    let degree = |v: NodeIndex| {
-        graph.edges_directed(v, Direction::Outgoing).count()
-            + graph.edges_directed(v, Direction::Incoming).count()
-    };
     let seed_set: HashSet<NodeIndex> = seeds.iter().copied().collect();
     let mut out: Vec<(usize, u8, Reverse<usize>, &str, NodeIndex)> = found
         .into_iter()
-        .map(|(v, (d, r))| (d, r, Reverse(degree(v)), graph[v].id.as_str(), v))
+        .map(|(v, (d, r))| (d, r, Reverse(degree(g, v)), graph[v].id.as_str(), v))
         .collect();
     out.sort_unstable();
     debug_assert!(
@@ -451,5 +486,25 @@ mod tests {
         let r = slice_subgraph(&g, &query("no_such_symbol", 500));
         assert_eq!(r.unresolved, ["no_such_symbol"]);
         assert!(r.nodes.is_empty());
+    }
+
+    #[test]
+    fn ambiguous_seeds_are_listed_not_expanded() {
+        let g = fixture();
+        let r = slice_subgraph(
+            &g,
+            &SliceQuery {
+                seeds: vec!["handle_request".to_owned(), "handle_request_3_3".to_owned()],
+                ..SliceQuery::default()
+            },
+        );
+        assert_eq!(r.seeds.len(), 1, "the precise seed is still served");
+        let [note] = r.ambiguous.as_slice() else {
+            panic!("{:?}", r.ambiguous)
+        };
+        assert!(
+            note.starts_with("handle_request matches 45 symbols, pass one of these ids:\nsrc/")
+        );
+        assert_eq!(note.lines().count(), 12, "{note}");
     }
 }

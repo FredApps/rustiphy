@@ -180,9 +180,10 @@ fn test_mcp_tools_end_to_end() {
 
     let (_, cut) = c.call(
         "get_file_skeleton",
-        json!({"file": "src/lib.rs", "token_budget": 12}),
+        json!({"file": "src/lib.rs", "token_budget": 1}),
     );
-    assert!(cut[1].contains("lines cut by token_budget"), "{cut:?}");
+    // Raised to the smallest budget that can hold an answer.
+    assert!(cut[0].contains("pub fn parse"), "{cut:?}");
 
     let (_, scoped) = c.call(
         "search_symbols",
@@ -199,6 +200,34 @@ fn test_mcp_tools_end_to_end() {
         json!({"symbols": ["no_such_thing_anywhere"]}),
     );
     assert!(err);
+
+    // Bounds and validation.
+    let (_, wide) = c.call(
+        "get_context_slice",
+        json!({"symbols": ["parse"], "token_budget": 1_000_000, "depth": 1_000_000}),
+    );
+    assert_eq!(tokens_in_meta(&wide[0]).1, 8000);
+    for (tool, arguments, reason) in [
+        ("search_symbols", json!({"query": "  "}), "query is empty"),
+        (
+            "get_context_slice",
+            json!({"symbols": []}),
+            "at least one symbol",
+        ),
+        (
+            "get_context_slice",
+            json!({"symbols": ["parse", ""]}),
+            "at least one symbol",
+        ),
+        (
+            "find_callers",
+            json!({"symbol": "parse", "budget": 5}),
+            "unknown field",
+        ),
+    ] {
+        let (err, texts) = c.call(tool, arguments);
+        assert!(err && texts[0].contains(reason), "{tool}: {texts:?}");
+    }
 
     // The resident watcher picks up edits without a restart.
     let mut src = fs::read_to_string(root.join("src/lib.rs")).unwrap();

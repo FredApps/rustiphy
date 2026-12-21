@@ -151,13 +151,16 @@ fn lang_matches(n: &Node, lang: &str) -> bool {
 
 /// Case-insensitive search over names, qualified names and signatures.
 /// Ranked: exact name, name prefix, qualified name substring, signature substring.
+/// Every word of the query must match; the worst one sets the rank.
 pub fn search_symbols(g: &CodeGraph, query: &str, filter: SearchFilter, limit: usize) -> String {
     let graph = g.graph();
-    let needle = query.to_lowercase();
+    let query = query.trim();
+    let lowered = query.to_lowercase();
+    let words: Vec<&str> = lowered.split_whitespace().collect();
     let mut hits: Vec<(u8, NodeIndex)> = g
         .nodes_by_id()
         .filter(|&ix| filter.matches(&graph[ix]))
-        .filter_map(|ix| rank(&graph[ix], &needle).map(|r| (r, ix)))
+        .filter_map(|ix| rank(&graph[ix], &words).map(|r| (r, ix)))
         .collect();
     hits.sort_by_key(|&(r, _)| r);
     let mut out = format!(
@@ -179,19 +182,25 @@ pub fn search_symbols(g: &CodeGraph, query: &str, filter: SearchFilter, limit: u
     out
 }
 
-fn rank(n: &Node, needle: &str) -> Option<u8> {
+fn rank(n: &Node, words: &[&str]) -> Option<u8> {
     let name = n.name.to_lowercase();
-    if name == needle {
-        Some(0)
-    } else if name.starts_with(needle) {
-        Some(1)
-    } else if n.qualified_name.to_lowercase().contains(needle) {
-        Some(2)
-    } else if n.signature.to_lowercase().contains(needle) {
-        Some(3)
-    } else {
-        None
+    let qualified = n.qualified_name.to_lowercase();
+    let signature = n.signature.to_lowercase();
+    let mut worst = 0;
+    for &word in words {
+        worst = worst.max(if name == word {
+            0
+        } else if name.starts_with(word) {
+            1
+        } else if qualified.contains(word) {
+            2
+        } else if signature.contains(word) {
+            3
+        } else {
+            return None;
+        });
     }
+    Some(worst)
 }
 
 /// Accepts the DSL label (`fn`, `iface`) or the full kind name (`function`, `interface`).
@@ -242,6 +251,10 @@ mod tests {
         let files = search_symbols(&g, "module_", kind("file"), 3);
         assert!(files.contains("matches=5 | shown=3"), "{files}");
         assert!(search_symbols(&g, "module_", kind("struct"), 3).contains("matches=0"));
+        let words = search_symbols(&g, " response REQUEST_3_1 ", SearchFilter::default(), 5);
+        assert!(words.contains("matches=1 |"), "{words}");
+        let missing = search_symbols(&g, "handle_request_3_1 nope", SearchFilter::default(), 5);
+        assert!(missing.contains("matches=0 |"), "{missing}");
         let under = |path, lang| SearchFilter {
             path,
             lang,

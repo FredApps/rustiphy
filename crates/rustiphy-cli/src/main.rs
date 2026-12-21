@@ -176,7 +176,10 @@ fn query(path: &Path, mut q: SliceQuery) -> Result<()> {
     for s in &r.unresolved {
         eprintln!("[query] no symbol matches {s}");
     }
-    anyhow::ensure!(!r.seeds.is_empty(), "no symbol matched");
+    for note in &r.ambiguous {
+        eprintln!("[query] {note}");
+    }
+    anyhow::ensure!(!r.seeds.is_empty(), "no single symbol to show");
     print!("{}", r.dsl);
     Ok(())
 }
