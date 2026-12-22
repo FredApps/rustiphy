@@ -14,7 +14,7 @@ use crate::model::{EdgeKind, Node};
 
 /// Target or exposed name of a wildcard, and of a JavaScript default export.
 pub(crate) const STAR: &str = "*";
-const DEFAULT: &str = "default";
+pub(crate) const DEFAULT: &str = "default";
 
 /// A name a file exposes without defining it under that name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -30,13 +30,13 @@ pub struct Export {
 
 /// One imported name.
 pub(crate) struct Import {
-    target: String,
+    pub(crate) target: String,
     hint: Option<String>,
-    module: Option<String>,
+    pub(crate) module: Option<String>,
     /// Name bound in the importing file.
-    local: Option<String>,
+    pub(crate) local: Option<String>,
     /// `local` is the module itself, not a symbol of it.
-    namespace: bool,
+    pub(crate) namespace: bool,
 }
 
 impl Import {
@@ -202,7 +202,7 @@ fn relative_module<'a>(path: &str, segments: impl Iterator<Item = &'a str>) -> O
 
 /// Module of a JavaScript specifier. Configured aliases map to exact files;
 /// without config, `@/x` and `~/x` are the usual root aliases.
-fn js_module(path: &str, spec: &str, aliases: Option<&JsAliases>) -> Option<String> {
+pub(crate) fn js_module(path: &str, spec: &str, aliases: Option<&JsAliases>) -> Option<String> {
     let spec = strip_js_ext(spec);
     if spec.starts_with('.') {
         return relative_module(path, spec.split('/'));
@@ -301,7 +301,7 @@ fn rust_use(n: Ts, src: &str, scope: &Scope, hint: Option<String>, out: &mut Vec
     }
 }
 
-pub(crate) fn python(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Imports> {
+pub(crate) fn python(n: Ts, src: &str, path: &str, top_level: bool) -> Option<Imports> {
     let mut cursor = n.walk();
     let names = n.children_by_field_name("name", &mut cursor);
     let alias = |c: Ts| field(c, "alias").map(|a| text(a, src).to_owned());
@@ -360,7 +360,7 @@ pub(crate) fn python(n: Ts, src: &str, path: &str, scope: &Scope) -> Option<Impo
     // Every top-level import is visible to the module's own importers.
     let exports = list
         .iter()
-        .filter(|_| scope.node == 0)
+        .filter(|_| top_level)
         .filter_map(Import::to_export)
         .collect();
     Some(Imports { list, exports })

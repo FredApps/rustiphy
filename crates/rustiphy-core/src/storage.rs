@@ -29,7 +29,7 @@ use crate::scan::{Skipped, Stamp};
 /// Bump when a record layout or the resolution rules change; older indexes are then rebuilt.
 pub const SCHEMA_VERSION: &str = "9";
 
-const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
+pub(crate) const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const FILES: TableDefinition<&str, &[u8]> = TableDefinition::new("files");
 const NODES: TableDefinition<&str, &[u8]> = TableDefinition::new("nodes");
 /// Files left out of the index, so they are not read again.
@@ -157,14 +157,14 @@ impl GraphStore {
         matches!(self.db, Handle::Writer(_))
     }
 
-    fn read(&self) -> Result<ReadTransaction, CoreError> {
+    pub(crate) fn read(&self) -> Result<ReadTransaction, CoreError> {
         Ok(match &self.db {
             Handle::Writer(db) => db.begin_read()?,
             Handle::Reader(db) => db.begin_read()?,
         })
     }
 
-    fn write(&self) -> Result<WriteTransaction, CoreError> {
+    pub(crate) fn write(&self) -> Result<WriteTransaction, CoreError> {
         match &self.db {
             Handle::Writer(db) => Ok(db.begin_write()?),
             Handle::Reader(_) => Err(CoreError::ReadOnly),
@@ -524,12 +524,12 @@ fn hash_bytes(hex: &str) -> [u8; 32] {
         .unwrap_or_default()
 }
 
-fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, CoreError> {
+pub(crate) fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, CoreError> {
     bincode::serde::encode_to_vec(value, bincode::config::standard())
         .map_err(|e| CoreError::Encode(Box::new(e)))
 }
 
-fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, CoreError> {
+pub(crate) fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, CoreError> {
     bincode::serde::decode_from_slice(bytes, bincode::config::standard())
         .map(|(value, _)| value)
         .map_err(|e| CoreError::Decode(Box::new(e)))

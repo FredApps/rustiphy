@@ -1,0 +1,22 @@
+contract api:build.rs::main -> contracts:proto/users/v1/users.proto
+contract api:src/grpc.rs -> contracts:proto/users/v1/users.proto::GetUserRequest
+contract api:src/grpc.rs -> contracts:proto/users/v1/users.proto::UserReply
+contract api:src/grpc.rs -> contracts:proto/users/v1/users.proto::UserService
+contract api:src/grpc.rs::Users -> contracts:proto/users/v1/users.proto::UserService
+contract api:src/users.rs::GET /api/users/{id} -> contracts:openapi/users.yaml::GET /users/{id}
+contract api:src/users.rs::POST /api/users -> contracts:openapi/users.yaml::POST /users
+contract billing:billing/users.py::user_email -> contracts:proto/users/v1/users.proto::GetUserRequest
+contract billing:billing/users.py::user_email -> contracts:proto/users/v1/users.proto::UserService
+contract billing:billing/users.py::user_over_http -> contracts:openapi/users.yaml::GET /users/{id}
+contract web:src/api/users.ts::createUser -> contracts:openapi/users.yaml::POST /users
+contract web:src/api/users.ts::fetchUser -> contracts:openapi/users.yaml::GET /users/{id}
+contract web:src/profile.ts::PROFILE -> contracts:graphql/schema.graphql::Query.user
+http_call billing:billing/users.py::user_over_http -> api:src/users.rs::GET /api/users/{id}
+http_call web:src/api/invoices.ts::fetchInvoice -> billing:billing/invoices.py::GET /billing/invoices/{invoice_id}
+http_call web:src/api/users.ts::createUser -> api:src/users.rs::POST /api/users
+http_call web:src/api/users.ts::fetchUser -> api:src/users.rs::GET /api/users/{id}
+package_dep web:package.json -> ui-kit:package.json
+package_dep web:src/api/users.ts -> ui-kit:src/format.ts::formatEmail
+package_dep web:src/api/users.ts::fetchUser -> ui-kit:src/format.ts::formatEmail
+package_dep web:src/profile.ts -> ui-kit:src/badge.ts::Badge
+package_dep web:src/profile.ts::renderProfile -> ui-kit:src/badge.ts::Badge

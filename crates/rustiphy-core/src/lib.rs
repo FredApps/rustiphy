@@ -18,6 +18,7 @@ pub mod scan;
 pub mod storage;
 pub mod sync;
 mod values;
+pub mod workspace;
 
 pub use error::CoreError;
 pub use extract::{FileFacts, RawRef, RefSource, extract};
@@ -27,3 +28,4 @@ pub use model::{EdgeKind, Node, NodeKind};
 pub use scan::{Scan, SkipReason, scan};
 pub use storage::GraphStore;
 pub use sync::{FileSync, SyncReport, reconcile, sync_paths};
+pub use workspace::{Workspace, WorkspaceConfig};

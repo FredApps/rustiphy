@@ -91,6 +91,7 @@ pub fn kind_label(kind: NodeKind) -> &'static str {
         NodeKind::Type => "type",
         NodeKind::Const => "const",
         NodeKind::Macro => "macro",
+        NodeKind::Route => "route",
     }
 }
 

@@ -300,8 +300,12 @@ fn resolve_seed(g: &CodeGraph, seed: &str) -> Vec<NodeIndex> {
 /// containment says the least.
 fn edge_rank(kind: EdgeKind) -> u8 {
     match kind {
-        EdgeKind::Calls | EdgeKind::Implements | EdgeKind::Inherits => 0,
-        EdgeKind::Imports | EdgeKind::Uses => 1,
+        EdgeKind::Calls
+        | EdgeKind::Implements
+        | EdgeKind::Inherits
+        | EdgeKind::Contract
+        | EdgeKind::HttpCall => 0,
+        EdgeKind::Imports | EdgeKind::Uses | EdgeKind::PackageDep => 1,
         EdgeKind::Contains => 2,
     }
 }
