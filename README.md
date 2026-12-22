@@ -2,22 +2,22 @@
 
 Token-efficient code graph for AI agents. `rustiphy` indexes a repository with tree-sitter, keeps the graph current as files change, and serves it over MCP so an agent can read the architecture, find callers, and pull a compact slice of code instead of opening whole files.
 
-Supported languages: **Rust**, **Python**, **JavaScript**, **TypeScript**, and **TSX**.
+Works on any programming language: dedicated extractors for **Rust**, **Python**, **JavaScript**, **TypeScript** and **TSX**, tree-sitter grammars for about 20 more, and conservative text analysis for the rest. See [Languages](#languages).
 
 ## Why rustiphy? (Benchmarks)
 
 `rustiphy` 0.1.0 against `graphify` 0.9.132 on the same Windows machine (graphify single runs, rustiphy medians of 5), code only, no LLM calls. Tokens are counted with `o200k`; each cell reads graphify / rustiphy.
 
-| Metric | kalyz-portal (153 files) | LLM-Surgeon (475 files) | mistral.rs (1,234 files) |
+| Metric | kalyz-portal (158 files) | LLM-Surgeon (508 files) | mistral.rs (1,647 files) |
 | :--- | :--- | :--- | :--- |
-| Full index build | 6.0 s / **0.14 s** | 18.5 s / **0.66 s** | 156 s / **1.58 s** |
-| Re-run without changes | 2.4 s / **0.03 s** | 2.8 s / **0.05 s** | 5.2 s / **0.10 s** |
-| Incremental refresh (1 file / 10 files) | n/a / **0.07 / 0.09 s** | n/a / **0.17 / 0.27 s** | n/a / **0.49 / 0.54 s** |
-| Index size on disk | 3.5 MB / **0.6 MB** | 38.9 MB / **6.1 MB** | 165 MB / **21.4 MB** |
-| Architecture overview, tokens | 5,307 / **871** | 26,351 / **898** | 65,536 / **866** |
+| Full index build | 6.0 s / **0.13 s** | 18.5 s / **0.73 s** | 156 s / **2.06 s** |
+| Re-run without changes | 2.4 s / **0.05 s** | 2.8 s / **0.09 s** | 5.2 s / **0.14 s** |
+| Incremental refresh (1 file / 10 files) | n/a / **0.10 / 0.13 s** | n/a / **0.08 / 0.22 s** | n/a / **0.71 / 0.76 s** |
+| Index size on disk | 3.5 MB / **0.7 MB** | 38.9 MB / **6.2 MB** | 165 MB / **23.3 MB** |
+| Architecture overview, tokens | 5,307 / **873** | 26,351 / **899** | 65,536 / **884** |
 | Symbol query, average tokens | 1,722 / **876** | 1,146 / **762** | 1,221 / **889** |
 
-The overview compares `GRAPH_REPORT.md` with `get_architecture_map` at its default 900-token budget. The query row averages the same 5 symbols per repository with default settings; `graphify` returned no node for 2 of the 5 on LLM-Surgeon and on mistral.rs, which lowers its average there. Incremental refresh times are wall-clock medians of 5 runs for editing one file or ten files and running `rustiphy build`.
+The overview compares `GRAPH_REPORT.md` with `get_architecture_map` at its default 900-token budget. The query row averages the same 5 symbols per repository with default settings; `graphify` returned no node for 2 of the 5 on LLM-Surgeon and on mistral.rs, which lowers its average there. Incremental refresh times are wall-clock medians of 5 runs for editing one file or ten files and running `rustiphy build`. The graphify figures and the symbol query row come from the previous rustiphy version, which indexed the five dedicated languages only; the other rustiphy figures cover every language and were measured on copies of the repositories. On the same day and machine, the previous version took 0.13, 0.73 and 1.83 s for the full build.
 
 ## Install
 
@@ -94,14 +94,85 @@ The MCP server exposes `get_architecture_map`, `search_symbols`, `get_context_sl
 - `get_symbol_source` returns the exact source lines of one symbol, resolved by node id, qualified
   name or unique short name; ambiguous names list the matching ids. It reads the file fresh from
   disk and takes `max_lines` (default 200, max 1000) and `token_budget` (default 3000).
-- `search_symbols` takes `path` (path prefix) and `lang` (rust, python, ts, js, tsx or an
-  extension) next to `kind` and `limit`.
+- `search_symbols` takes `path` (path prefix) and `lang` (a language id from
+  `rustiphy languages`, or an extension) next to `kind` and `limit`.
 - `get_context_slice` and `find_callers` answer in a compact format: symbols grouped by
   file, then edges as `from>to` or `to<from`. Pass `verbose: true` to `get_context_slice`
   for one full row per symbol and edge, with communities.
 - A name shared by more than 5 symbols returns the list of ids to choose from.
 - Limits per call: `depth` 6, `limit` 100, `max_lines` 1000, `token_budget` 100 to 8000.
   Unknown parameters are refused.
+
+## Languages
+
+Every file goes through the most precise engine available, and symbols never link across unrelated languages.
+
+| Engine | Languages | What you get |
+| --- | --- | --- |
+| Dedicated extractors | Rust, Python, JavaScript, TypeScript, TSX | Definitions, imports, calls, aliases, re-exports, constants, macros, JSX, light type inference (Rust) |
+| tree-sitter queries (default build) | C, C++, Go, Zig, Java, Kotlin, C#, PHP, Ruby, Bash, Lua, Dart, Elixir | Definitions, imports, inheritance where the language has it, calls the file itself can prove |
+| tree-sitter queries (default build), structure only | HTML, CSS, GraphQL, Protobuf, HCL/Terraform, Dockerfile | Ids, custom properties, types, services, blocks, build stages; almost no links |
+| tree-sitter queries (opt-in) | Swift, Scala, SQL (`lang-large`), JSON, YAML, TOML (`lang-config`) | Same as above; data formats give top-level keys only |
+| Text analysis (fallback) | Luau, Solidity, Haskell, OCaml, F#, Erlang, Clojure, Julia, Nim, Odin, Crystal, R, Perl, PowerShell, Batch, Nix, GLSL, WGSL, HLSL, Metal, CUDA, Verilog, VHDL, Assembly, GDScript, Objective-C, Fortran, COBOL, Pascal, Ada, Groovy, SCSS, Vue, Svelte, Make, CMake, Just and more | Definitions with real line ranges, file imports, calls to a function the same file defines once |
+| Text analysis (unknown extension) | Anything else that reads like code | Same, only when at least one definition is found |
+| Your own rules | Languages declared in `rustiphy.toml` | Same as the fallback, with your patterns |
+
+`rustiphy languages` prints the full list with the engine, the Cargo feature and the files of each one. `rustiphy build` reports how many files each engine handled and how many were skipped.
+
+Files are recognized by `rustiphy.toml`, then exact name (`Dockerfile`, `Makefile`, `CMakeLists.txt`, `Jenkinsfile`...), extension (`.h`, `.m`, `.pl`, `.fs` and `.v` are settled by content), then shebang.
+
+### Cargo features
+
+| Feature | Grammars | Default |
+| --- | --- | --- |
+| `lang-systems` | C, C++, Go, Zig | yes |
+| `lang-jvm-dotnet` | Java, Kotlin, C# | yes |
+| `lang-scripting` | PHP, Ruby, Bash, Lua, Dart, Elixir | yes |
+| `lang-web` | HTML, CSS, GraphQL | yes |
+| `lang-infra` | Protobuf, HCL/Terraform, Dockerfile | yes |
+| `lang-large` | Swift, Scala, SQL (about 22 MB of parser tables) | no |
+| `lang-config` | JSON, YAML, TOML | no |
+| `lang-all` | everything above | no |
+
+A language whose feature is off falls back to text analysis; JSON, YAML and TOML are then not indexed at all.
+
+```sh
+cargo install --path crates/rustiphy-cli --features lang-all     # every grammar
+cargo install --path crates/rustiphy-cli --no-default-features   # smallest binary
+```
+
+### Declare a language
+
+Put a `rustiphy.toml` at the repository root. No rebuild of `rustiphy` is needed, and a running server picks up changes to the file.
+
+```toml
+[[language]]
+id = "acme"                        # lowercase, not a built-in id
+extensions = ["acme"]              # may take over a built-in extension
+filenames = ["Acmefile"]           # optional; a trailing * matches any end
+shebangs = ["acme"]                # optional
+line_comments = ["//"]
+block_comments = [["/*", "*/"]]
+strings = ["\""]
+blocks = "braces"                  # braces | indent | end_keyword | line
+# end_keyword = "end"              # with blocks = "end_keyword"
+imports = ['^use "(?P<path>[^"]+)"']
+
+[language.definitions]             # module, function, method, struct, class, enum,
+function = ['^job (?P<name>\w+)']  # trait, interface, type, const, macro
+struct = ['^shape (?P<name>\w+)']
+```
+
+Patterns are linear-time regular expressions (no look-around) where `^` and `$` match at line ends, applied after comments are removed. An invalid pattern stops the build with the language and the rule at fault.
+
+### Limits
+
+- A call is linked only when the file proves its target. Calls on a receiver of unknown type, builtins and external packages produce no edge, so `find_callers` can miss callers outside Rust, Python, JavaScript and TypeScript. It is not a proof that code is unused.
+- Text analysis links calls within one file only, and only when written `name(...)`: languages that call without parentheses (Haskell, OCaml, Clojure, PowerShell, Batch, Nix) get few or no call edges.
+- C and C++ prototypes are not indexed, and heavy macros can hide a definition. Kotlin types whose whole body sits on one line may be missed by the grammar.
+- C# properties and fields, CSS selectors and Terraform references are left out on purpose.
+- Binary files, files that are not UTF-8 (text analysis only), generated files, lockfiles, minified bundles, and `vendor`, `build`, `out`, `obj`, `Pods` directories (outside the five dedicated languages) are skipped.
+- SCSS goes through text analysis: its grammar crate does not compile with MSVC. Grammars cannot be loaded at run time: that needs `unsafe` dynamic libraries, which this workspace forbids.
 
 ## Index and performance
 
@@ -117,7 +188,8 @@ The MCP server exposes `get_architecture_map`, `search_symbols`, `get_context_sl
 - Skipped by default: `.git`, `target`, `node_modules`, `.venv`, `venv`, `__pycache__`,
   `dist`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.tox`, `.mypy_cache`, `.pytest_cache`,
   anything in `.gitignore` or `.ignore`, minified bundles (by name or by line length),
-  `*.d.ts`, and files above 2 MiB.
+  `*.d.ts`, binary and generated files, lockfiles, and files above 2 MiB. Skipped files are
+  remembered and not read again until they change.
 - An index with an older schema, an unreadable record, or a file written by an older redb
   is rebuilt automatically. An unreadable file is kept as `index.redb.old`. Summaries from
   `rustiphy enrich` live in the same file, so after a redb format change they are
@@ -131,6 +203,7 @@ rustiphy view [PATH]             # explore the force-directed graph in your brow
 rustiphy query SYMBOL...         # compact subgraph around symbols, within a token budget
 rustiphy skeleton FILE           # file with function bodies stubbed out
 rustiphy bench [PATH]             # compare token cost with and without rustiphy
+rustiphy languages [PATH]        # list languages, their engine, Cargo feature and files
 rustiphy enrich [PATH]           # summarize symbols with a local LLM
 rustiphy mcp [PATH]              # MCP server over stdio, with a live file watcher
 rustiphy watch [PATH]            # keep the index up to date as files change
@@ -161,7 +234,7 @@ Override with flags or environment variables:
 
 | Crate | Role |
 | --- | --- |
-| `rustiphy-core` | AST extraction, code graph, `redb` storage, watcher |
+| `rustiphy-core` | Language registry, AST and text extraction, code graph, `redb` storage, watcher |
 | `rustiphy-compact` | Token budgets, compact DSL, graph slicer, AST skeletons |
 | `rustiphy-llm` | Local LLM summaries cached by content hash |
 | `rustiphy` | CLI, MCP server, multi-agent setup, and web viewer |
