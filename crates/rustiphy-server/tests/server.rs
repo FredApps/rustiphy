@@ -198,14 +198,12 @@ impl Test {
         (r.status(), r.text().await.unwrap())
     }
 
+    /// Performs an action, then follows the redirect as a browser does.
     async fn act(&self, s: &Session, org: &str, action: &str, fields: &[(&str, &str)]) -> String {
         let path = format!("/admin/orgs/{org}/{action}");
         let (status, html) = self.submit(s, &path, fields).await;
-        assert!(
-            status == StatusCode::OK || status == StatusCode::SEE_OTHER,
-            "{action}: {status} {html}"
-        );
-        html
+        assert_eq!(status, StatusCode::SEE_OTHER, "{action}: {html}");
+        self.html(s, org).await
     }
 
     /// An organization with a `main` workspace holding `repos`, all synced.
@@ -879,6 +877,58 @@ async fn admin_pages_need_a_session_a_role_and_a_csrf_token() {
     t.act(&op, "acme", "revoke-key", &[("id", id)]).await;
     let r = t.page(&session, "/admin/orgs/acme").await;
     assert_eq!(r.headers()["location"], "/admin/login");
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_secrets_are_shown_once_after_a_redirect() {
+    let t = Test::start(|_| {}).await;
+    let op = t.sign_in(OPERATOR).await;
+    let other = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[]).await;
+    t.org(&op, "globex", "pro", &[]).await;
+
+    let key = t.key(&op, "acme", &[("read", "on")]).await;
+    let id = key.split('_').nth(1).unwrap();
+    let shown = |html: &str| html.contains("class=\"secret\"");
+    for (action, fields) in [
+        ("create-key", vec![("name", "k"), ("read", "on")]),
+        ("rotate-key", vec![("id", id)]),
+        ("add-webhook", vec![("host", "github")]),
+    ] {
+        let mut form = vec![("csrf", op.csrf.as_str())];
+        form.extend(fields);
+        let r = t
+            .http
+            .post(format!("{}/admin/orgs/acme/{action}", t.base))
+            .header("cookie", &op.cookie)
+            .form(&form)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::SEE_OTHER, "{action}");
+        assert_eq!(r.headers()["location"], "/admin/orgs/acme");
+        assert_eq!(r.text().await.unwrap(), "");
+        // Neither another session nor the page of another organization shows it.
+        assert!(!shown(&t.html(&other, "acme").await), "{action}");
+        assert!(!shown(&t.html(&op, "globex").await), "{action}");
+        assert!(shown(&t.html(&op, "acme").await), "{action}");
+        assert!(!shown(&t.html(&op, "acme").await), "{action}");
+    }
+    let html = t.html(&op, "acme").await;
+    assert_eq!(html.matches("/webhooks/github?id=").count(), 1);
+    assert!(html.contains("<b>1 / 10</b>"), "{html}");
+
+    // After a downgrade the plan allows no webhook, and one is still there.
+    let html = t.act(&op, "acme", "set-plan", &[("plan", "free")]).await;
+    let gauge = between(&html, "<span>webhook integrations</span>", "</div>");
+    assert!(gauge.contains("<b class=\"failed\">1 / 0</b>"), "{gauge}");
+    assert!(
+        gauge.contains("max=\"1\"") && gauge.contains("optimum=\"0\" value=\"1\""),
+        "{gauge}"
+    );
+    let within = between(&html, "<span>workspaces</span>", "</div>");
+    assert!(within.contains("<b>1 / 1</b>"), "{within}");
     t.stop().await;
 }
 

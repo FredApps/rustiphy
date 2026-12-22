@@ -25,6 +25,8 @@ const SESSION: &str = "rustiphy_session";
 const SSO_STATE: &str = "rustiphy_sso";
 const SESSION_LIFE: Duration = Duration::from_secs(12 * 3600);
 const MAX_SESSIONS: usize = 10_000;
+/// How long a new secret waits for the page that shows it.
+const FLASH_LIFE: Duration = Duration::from_secs(60);
 const AUDIT_SHOWN: usize = 50;
 const CSP: &str = "default-src 'none'; style-src 'self'; form-action 'self'; \
                    base-uri 'none'; frame-ancestors 'none'";
@@ -47,14 +49,21 @@ struct Session {
     since: Instant,
 }
 
+/// A session, by digest of its cookie, and an organization.
+type FlashId = ([u8; 32], String);
+
 /// By digest of the cookie. In memory: a restart signs everyone out.
 #[derive(Default)]
-pub struct Sessions(Mutex<HashMap<[u8; 32], Session>>);
+pub struct Sessions {
+    open: Mutex<HashMap<[u8; 32], Session>>,
+    /// New secrets, as HTML, by session and organization. Each is shown once.
+    flashes: Mutex<HashMap<FlashId, (String, Instant)>>,
+}
 
 impl Sessions {
     fn open(&self, who: Who) -> String {
         let token = random_hex::<32>();
-        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = self.open.lock().unwrap_or_else(|e| e.into_inner());
         all.retain(|_, s| s.since.elapsed() < SESSION_LIFE);
         if all.len() >= MAX_SESSIONS {
             all.clear();
@@ -69,15 +78,30 @@ impl Sessions {
     }
 
     fn get(&self, token: &str) -> Option<Session> {
-        let all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let all = self.open.lock().unwrap_or_else(|e| e.into_inner());
         all.get(&sha256(token.as_bytes()))
             .filter(|s| s.since.elapsed() < SESSION_LIFE)
             .cloned()
     }
 
     fn close(&self, token: &str) {
-        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = self.open.lock().unwrap_or_else(|e| e.into_inner());
         all.remove(&sha256(token.as_bytes()));
+    }
+
+    /// Keeps a secret for the page the browser is redirected to.
+    fn flash(&self, token: &str, org: &str, secret: String) {
+        let mut all = self.flashes.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|_, (_, at)| at.elapsed() < FLASH_LIFE);
+        let id = (sha256(token.as_bytes()), org.to_owned());
+        all.insert(id, (secret, Instant::now()));
+    }
+
+    fn take_flash(&self, token: &str, org: &str) -> Option<String> {
+        let mut all = self.flashes.lock().unwrap_or_else(|e| e.into_inner());
+        all.remove(&(sha256(token.as_bytes()), org.to_owned()))
+            .filter(|(_, at)| at.elapsed() < FLASH_LIFE)
+            .map(|(secret, _)| secret)
     }
 }
 
@@ -353,7 +377,11 @@ async fn org_page(
     headers: HeaderMap,
 ) -> Response {
     match user(&app, &headers) {
-        Ok(user) => show_org(&app, &user, &org, None, None),
+        Ok(user) => {
+            let token = cookie(&headers, SESSION).unwrap_or_default();
+            let secret = app.sessions.take_flash(token, &org);
+            show_org(&app, &user, &org, None, secret.as_deref())
+        }
         Err(AppError::Unauthorized) => to_login(),
         Err(e) => e.into_response(),
     }
@@ -372,9 +400,14 @@ async fn act(
         Err(e) => return e.into_response(),
     };
     match apply(&app, &user, &org, &action, &fields) {
-        // A secret is shown in the answer itself: it exists nowhere else.
-        Ok(Some(secret)) => show_org(&app, &user, &org, None, Some(&secret)),
-        Ok(None) => Redirect::to(&format!("/admin/orgs/{org}")).into_response(),
+        Ok(secret) => {
+            // Shown by the next page: reloading an answer would repeat the action.
+            if let Some(secret) = secret {
+                let token = cookie(&headers, SESSION).unwrap_or_default();
+                app.sessions.flash(token, &org, secret);
+            }
+            Redirect::to(&format!("/admin/orgs/{org}")).into_response()
+        }
         Err(e) => show_org(&app, &user, &org, Some(&e), None),
     }
 }
@@ -723,7 +756,16 @@ fn org_html(app: &App, user: &User, org: &Org, secret: Option<&str>) -> Result<S
     body.push_str("<div class=\"gauges\">");
     for u in app.store.used(org)? {
         let label = u.resource.label();
+        let over = u.limit.is_some_and(|limit| u.used > limit);
         let (shown, meter) = match u.limit {
+            // Only an `optimum` below `low` makes browsers draw a full bar as bad.
+            Some(limit) if over => (
+                format!("{} / {limit}", u.used),
+                format!(
+                    "<meter aria-label=\"{label}, over the limit\" min=\"0\" max=\"1\" \
+                     low=\"0.1\" high=\"0.2\" optimum=\"0\" value=\"1\"></meter>"
+                ),
+            ),
             Some(limit) => (
                 format!("{} / {limit}", u.used),
                 format!(
@@ -735,7 +777,11 @@ fn org_html(app: &App, user: &User, org: &Org, secret: Option<&str>) -> Result<S
             ),
             None => (format!("{} / no limit", u.used), String::new()),
         };
-        let _ = write!(body, "<div><span>{label}</span><b>{shown}</b>{meter}</div>");
+        let class = if over { " class=\"failed\"" } else { "" };
+        let _ = write!(
+            body,
+            "<div><span>{label}</span><b{class}>{shown}</b>{meter}</div>"
+        );
     }
     app.flush_usage();
     let usage = app.store.usage(&org.slug)?;
@@ -981,4 +1027,28 @@ fn webhooks(body: &mut String, forms: &Forms<'_>, app: &App, org: &Org) -> Resul
         )
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flash_is_shown_once_soon_and_to_its_session_and_organization() {
+        let sessions = Sessions::default();
+        sessions.flash("one", "acme", "secret".to_owned());
+        assert_eq!(sessions.take_flash("two", "acme"), None);
+        assert_eq!(sessions.take_flash("one", "globex"), None);
+        assert_eq!(sessions.take_flash("one", "acme").unwrap(), "secret");
+        assert_eq!(sessions.take_flash("one", "acme"), None);
+
+        // A fresh machine has no instant that far back: nothing to check then.
+        if let Some(old) = Instant::now().checked_sub(FLASH_LIFE) {
+            sessions.flash("one", "acme", "secret".to_owned());
+            for (_, at) in sessions.flashes.lock().unwrap().values_mut() {
+                *at = old;
+            }
+            assert_eq!(sessions.take_flash("one", "acme"), None);
+        }
+    }
 }
