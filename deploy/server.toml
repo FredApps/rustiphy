@@ -1,0 +1,47 @@
+# Settings of `rustiphy serve`. Secrets are never written here: each one comes
+# from an environment variable NAME, or from the file NAME_FILE points to.
+# Lines starting with "#: " are examples to uncomment.
+
+# Address users and webhooks reach the server at.
+public_url = "http://localhost:7850"
+
+# "cloud" applies the plans. "self-hosted-unlimited" is for a private server.
+edition = "cloud"
+
+# false only to use the admin pages over plain HTTP from another machine.
+secure_cookies = true
+
+# true only behind a reverse proxy that sets X-Forwarded-For.
+trust_proxy = false
+
+allowed_git_hosts = ["github.com", "gitlab.com"]
+
+requests_per_minute_per_key = 120
+requests_per_minute_per_ip = 300
+auth_failures_per_minute_per_ip = 10
+
+sync_debounce_ms = 2000
+parallel_syncs = 2
+compact_every = 20
+loaded_workspaces = 32
+
+# A token that can read the private repositories of one organization.
+#: [[git_credential]]
+#: org = "acme"
+#: host = "github.com"
+#: token_env = "ACME_GITHUB_TOKEN"
+
+# Single sign-on. The callback URL to declare is {public_url}/auth/oidc/callback.
+#: [oidc]
+#: issuer = "https://accounts.example.com"
+#: client_id = "rustiphy"
+#: client_secret_env = "RUSTIPHY_OIDC_SECRET"
+#: [[oidc.domain]]
+#: domain = "acme.com"
+#: org = "acme"
+#: role = "developer"
+
+# "mock" works, for tests. "polar", "paddle" and "lemonsqueezy" answer 501 for now.
+#: [billing]
+#: provider = "mock"
+#: webhook_secret_env = "RUSTIPHY_BILLING_SECRET"
