@@ -1,5 +1,6 @@
 mod bench;
 mod index;
+mod languages;
 mod mcp;
 mod semantic;
 mod setup;
@@ -11,8 +12,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use rustiphy_compact::dsl::Summaries;
-use rustiphy_compact::{SliceQuery, TraversalDirection, skeletonize_file, slice_subgraph};
-use rustiphy_core::Lang;
+use rustiphy_compact::{SliceQuery, TraversalDirection, skeletonize_with, slice_subgraph};
+use rustiphy_core::LanguageRegistry;
 use rustiphy_core::scan::read_source;
 
 #[derive(Parser)]
@@ -98,6 +99,12 @@ enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
     },
+    /// List the supported languages, how each is analyzed and which files it claims.
+    Languages {
+        /// Repository whose `rustiphy.toml` adds languages.
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
     /// Register the MCP server and the rustiphy skill with every AI agent on this machine.
     Setup,
 }
@@ -160,6 +167,7 @@ async fn main() -> Result<()> {
         ),
         Command::Skeleton { file, focus } => skeleton(&file, &focus),
         Command::Bench { path } => bench::run(&path),
+        Command::Languages { path } => languages::run(&path),
         Command::Setup => setup::run(),
     }
 }
@@ -186,10 +194,20 @@ fn query(path: &Path, mut q: SliceQuery) -> Result<()> {
 }
 
 fn skeleton(file: &Path, focus: &[String]) -> Result<()> {
-    let lang = Lang::from_path(file)
-        .with_context(|| format!("unsupported file type: {}", file.display()))?;
+    let abs = std::path::absolute(file)?;
+    // The repository of a lone file is the nearest folder that declares languages.
+    let root = abs.ancestors().find(|d| d.join("rustiphy.toml").is_file());
+    let registry = match root {
+        Some(root) => LanguageRegistry::load(root)?,
+        None => LanguageRegistry::builtin(),
+    };
     let src = read_source(file)?;
-    let r = skeletonize_file(&src, lang, focus)?;
+    let name = abs.file_name().unwrap_or_default().to_string_lossy();
+    let lang = registry
+        .detect(&name, &src)
+        .filter(|_| registry.is_candidate(&name))
+        .with_context(|| format!("unsupported file type: {}", file.display()))?;
+    let r = skeletonize_with(&registry, &src, lang, focus)?;
     print!("{}", r.code);
     eprintln!(
         "[skeleton] {}: {} -> {} tokens (-{:.1}%)",
