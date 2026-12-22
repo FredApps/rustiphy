@@ -135,7 +135,7 @@ tbody th { font-weight: 400; color: var(--muted); }
 .faq { display: grid; grid-template-columns: 1fr 1fr; gap: 36px 64px; margin-block: 32px 40px; }
 .faq p { margin-top: 8px; }
 
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 64px; align-items: start; margin-top: 20px; }
+.split { display: grid; grid-template-columns: 1fr 1.3fr; gap: 24px 64px; align-items: start; margin-top: 20px; }
 .split p + p { margin-top: 14px; }
 pre { padding: 18px 20px; overflow-x: auto; background: var(--panel); border: 1px solid var(--seam); line-height: 1.9; }
 

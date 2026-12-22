@@ -34,7 +34,7 @@
     <div class="pitch">
       <p>rustiphy parses your repositories into syntax trees, links them in one graph, updates it on every push and serves it from a shared MCP server. Your AI coding agents ask for a symbol and get its callers and callees, instead of reading whole files.</p>
       <p class="badge">Early Access: 1 month free</p>
-      <p class="actions"><a class="button primary" href="mailto:CONTACT_EMAIL?subject=rustiphy%20early%20access&amp;body=Organization%20name%3A%0AOwner%20email%3A%0ARepositories%3A%0A">Request early access</a><a class="button" href="#pricing">See pricing</a></p>
+      <p class="actions"><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request early access</a><a class="button" href="#pricing">See pricing</a></p>
     </div>
   </section>
 
@@ -76,14 +76,14 @@
   </figure>
 
   <section id="how">
-    <h2>From your email to your agents in three steps</h2>
+    <h2>From your request to your agents in three steps</h2>
     <ol class="steps">
       <li>
         <h3>Request access</h3>
-        <p>Send your organization name, the email of its owner and the plan you want. We create the organization by hand and send you its access.</p>
-        <pre tabindex="0" aria-label="What to send"><code>organization  acme
-owner         you@acme.example
-plan          pro</code></pre>
+        <p>Open a GitHub issue with the plan you want and a public handle. We create your organization by hand and send its access in private, never in the issue.</p>
+        <pre tabindex="0" aria-label="What the issue says"><code>plan     pro
+use      two repositories, five developers
+contact  your public handle</code></pre>
       </li>
       <li>
         <h3>Connect repositories</h3>
@@ -123,7 +123,7 @@ webhook               push</code></pre>
         <dd><i class="ours" style="width:1.35%"></i><b>884</b> rustiphy</dd>
       </div>
     </dl>
-    <p class="note">rustiphy 0.1.0 and graphify 0.9.132 on one Windows machine, code only, no LLM. Tokens are counted with o200k. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method and other measurements in the README</a>.</p>
+    <p class="note">rustiphy built from source and graphify 0.9.132 on one Windows machine, code only, no LLM. Tokens are counted with o200k. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method and other measurements in the README</a>.</p>
   </section>
 
   <section id="pricing">
@@ -147,8 +147,8 @@ webhook               push</code></pre>
           <tr><th scope="row">Webhooks</th><td>0</td><td>10</td><td>30</td></tr>
           <tr class="choose"><td></td>
             <td><a class="button" href="#install">Install the CLI</a></td>
-            <td><a class="button primary" href="mailto:CONTACT_EMAIL?subject=rustiphy%20early%20access%20-%20pro&amp;body=Organization%20name%3A%0AOwner%20email%3A%0ARepositories%3A%0A" aria-label="Start 1-month free on pro">Start 1&#8209;month free</a></td>
-            <td><a class="button primary" href="mailto:CONTACT_EMAIL?subject=rustiphy%20early%20access%20-%20team&amp;body=Organization%20name%3A%0AOwner%20email%3A%0ARepositories%3A%0A" aria-label="Start 1-month free on team">Start 1&#8209;month free</a></td>
+            <td><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request%20-%20pro&amp;body=Plan%3A%20pro%20%2810%20EUR%2Fmonth%20after%20the%20free%20month%29%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A" aria-label="Start 1-month free on pro">Start 1&#8209;month free</a></td>
+            <td><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request%20-%20team&amp;body=Plan%3A%20team%20%2825%20EUR%2Fmonth%20after%20the%20free%20month%29%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A" aria-label="Start 1-month free on team">Start 1&#8209;month free</a></td>
           </tr>
         </tbody>
       </table>
@@ -170,8 +170,9 @@ webhook               push</code></pre>
       <div>
         <p>The CLI and its local MCP server work offline, without an account and without an LLM.</p>
         <p>On its first launch, rustiphy registers itself with Claude Code, Codex CLI and OpenCode, and with Gemini CLI, Antigravity and Cursor when they are installed. Set <code>RUSTIPHY_NO_AUTO_SETUP=1</code> to turn this off.</p>
+        <p>This installs the current source. <code>cargo install rustiphy</code> installs release 0.1.0 from crates.io, which is older: it reads Rust, Python, JavaScript and TypeScript only, and has no workspaces and no server.</p>
       </div>
-      <pre tabindex="0" aria-label="Install commands"><code>cargo install rustiphy
+      <pre tabindex="0" aria-label="Install commands"><code>cargo install --git https://github.com/truekiwwy/rustiphy rustiphy
 cd your-repository
 rustiphy build
 rustiphy view</code></pre>
@@ -179,11 +180,11 @@ rustiphy view</code></pre>
   </section>
 
   <section id="faq">
-    <h2>Questions before you write to us</h2>
+    <h2>Questions before you ask for access</h2>
     <div class="faq">
       <div>
         <h3>How does the free month work?</h3>
-        <p>Ask for pro or team by email. Your month starts when we activate your organization, with every limit of the plan you chose. You pay nothing to start.</p>
+        <p>Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of the plan you chose. You pay nothing to start.</p>
       </div>
       <div>
         <h3>How do I pay after the first month?</h3>
@@ -195,20 +196,19 @@ rustiphy view</code></pre>
       </div>
       <div>
         <h3>How are repositories synced?</h3>
-        <p>The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it and its graph. A private repository needs a read-only token, which we set up with you.</p>
+        <p>The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it and its graph. A private repository needs a read-only token, which we set up with you in private.</p>
       </div>
     </div>
-    <p class="actions"><a class="button primary" href="mailto:CONTACT_EMAIL?subject=rustiphy%20early%20access&amp;body=Organization%20name%3A%0AOwner%20email%3A%0ARepositories%3A%0A">Request early access</a></p>
-    <p class="note">Or write to <a href="mailto:CONTACT_EMAIL?subject=rustiphy%20early%20access&amp;body=Organization%20name%3A%0AOwner%20email%3A%0ARepositories%3A%0A">CONTACT_EMAIL</a>.</p>
+    <p class="actions"><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request early access</a></p>
+    <p class="note">Requests go through GitHub Issues for now, so you need a GitHub account. Issues are public: never post secrets, tokens, private repository names or payment proofs there.</p>
   </section>
 </main>
 
 <footer class="bar">
   <span>No trackers, no third-party cookies.</span>
   <nav aria-label="Footer">
-    <a href="mailto:CONTACT_EMAIL">Contact</a>
     <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
-    <a href="https://github.com/truekiwwy/rustiphy/issues">Issues</a>
+    <a href="https://github.com/truekiwwy/rustiphy/issues">Contact on GitHub Issues</a>
     <a href="#pricing">Pricing</a>
   </nav>
 </footer>
