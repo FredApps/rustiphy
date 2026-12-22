@@ -1,0 +1,9 @@
+*
+!Cargo.toml
+!Cargo.lock
+!README.md
+!crates
+!deploy
+**/.rustiphy
+**/.env
+**/target

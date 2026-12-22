@@ -1,0 +1,41 @@
+services:
+  rustiphy:
+    build:
+      context: .
+      args:
+        CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-}
+    image: rustiphy-server:${RUSTIPHY_TAG:-latest}
+    restart: unless-stopped
+    # Only this machine by default: a reverse proxy adds TLS in front.
+    ports:
+      - "${RUSTIPHY_BIND:-127.0.0.1}:${RUSTIPHY_PORT:-7850}:7850"
+    # Secrets come from .env, which is never committed.
+    env_file: .env
+    volumes:
+      - rustiphy-data:/data
+      - ./deploy/server.toml:/etc/rustiphy/server.toml:ro
+    # bash speaks HTTP well enough to spare the image a client.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7850 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${RUSTIPHY_MEMORY:-2g}
+    # Longer than the 20 s the server gives to requests and syncs under way.
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  rustiphy-data:
