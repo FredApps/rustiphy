@@ -15,7 +15,9 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Client, Response, StatusCode, Url};
 use rustiphy_server::Server;
-use rustiphy_server::config::{BillingConfig, Config, DomainRule, OidcConfig, Secret, Secrets};
+use rustiphy_server::config::{
+    BillingConfig, BillingMode, Config, DomainRule, OidcConfig, Products, Secret, Secrets,
+};
 use rustiphy_server::plan::Edition;
 use rustiphy_server::tenant::Role;
 use serde_json::{Value, json};
@@ -885,8 +887,10 @@ async fn billing_events_are_signed_applied_once_and_suspend_cleanly() {
     let t = Test::start(|c| {
         c.billing = Some(BillingConfig {
             provider: "mock".to_owned(),
+            mode: BillingMode::Sandbox,
             webhook_secret_env: String::new(),
             webhook_secret: Secret::new(BILLING.to_owned()),
+            products: Products::default(),
         });
     })
     .await;
@@ -934,6 +938,236 @@ async fn billing_events_are_signed_applied_once_and_suspend_cleanly() {
     let r = t.http.post(format!("{}/webhooks/billing/paddle", t.base));
     assert_eq!(r.send().await.unwrap().status(), StatusCode::NOT_FOUND);
     t.stop().await;
+}
+
+/// What Polar would send, signed with `key` as if at `sent`.
+async fn polar(t: &Test, key: &[u8], id: &str, sent: u64, body: &Value) -> (StatusCode, String) {
+    let body = body.to_string();
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).unwrap();
+    mac.update(format!("{id}.{sent}.{body}").as_bytes());
+    let signature = STANDARD.encode(mac.finalize().into_bytes());
+    let r = t
+        .http
+        .post(format!("{}/webhooks/billing/polar", t.base))
+        .header("webhook-id", id)
+        .header("webhook-timestamp", sent)
+        // An unknown signature first, as while a secret is being replaced.
+        .header("webhook-signature", format!("v1,AAAA v1,{signature}"))
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    (r.status(), r.text().await.unwrap())
+}
+
+fn unix_now() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.unwrap().as_secs()
+}
+
+fn polar_config(secret: &str) -> BillingConfig {
+    BillingConfig {
+        provider: "polar".to_owned(),
+        mode: BillingMode::Sandbox,
+        webhook_secret_env: String::new(),
+        webhook_secret: Secret::new(secret.to_owned()),
+        products: Products {
+            pro: "prod-pro".to_owned(),
+            team: "prod-team".to_owned(),
+        },
+    }
+}
+
+/// An event of the subscription of acme, `second` seconds into the test.
+fn subscription(kind: &str, second: u32, status: &str, product: &str) -> Value {
+    json!({
+        "type": format!("subscription.{kind}"),
+        "timestamp": format!("2026-12-01T10:00:{second:02}.123456Z"),
+        "data": {
+            "id": "sub-1",
+            "status": status,
+            "product_id": product,
+            "metadata": { "org_id": "acme" },
+            "customer": { "external_id": null },
+        },
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn polar_signatures_follow_standard_webhooks() {
+    let raw = [7u8; 32];
+    let encoded = STANDARD.encode(raw);
+    let prefixed = format!("whsec_{encoded}");
+    let event = subscription("active", 1, "active", "prod-pro");
+    for (secret, key) in [
+        (prefixed.as_str(), &raw[..]),
+        (encoded.as_str(), &raw[..]),
+        // Older secrets, and those chosen by hand, are the key themselves.
+        (prefixed.as_str(), prefixed.as_bytes()),
+        (
+            "a secret chosen by hand, not base64",
+            b"a secret chosen by hand, not base64",
+        ),
+    ] {
+        let t = Test::start(|c| c.billing = Some(polar_config(secret))).await;
+        let op = t.sign_in(OPERATOR).await;
+        t.org(&op, "acme", "free", &[]).await;
+        let now = unix_now();
+        for (key, sent) in [
+            (&b"another key"[..], now),
+            (key, now - 600),
+            (key, now + 600),
+        ] {
+            let (status, _) = polar(&t, key, "evt", sent, &event).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+        let unsigned = t.http.post(format!("{}/webhooks/billing/polar", t.base));
+        let r = unsigned.body(event.to_string()).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        assert!(t.html(&op, "acme").await.contains("<p>free,"));
+
+        let (status, answer) = polar(&t, key, "evt", now, &event).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert!(t.html(&op, "acme").await.contains("<p>pro,"));
+        t.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn polar_subscriptions_change_plans_and_keep_the_data() {
+    let key = [9u8; 32];
+    let secret = format!("whsec_{}", STANDARD.encode(key));
+    let mut t = Test::start(|c| c.billing = Some(polar_config(&secret))).await;
+    let api = Origin::new(t.dir.path(), "api", API);
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "free", &[]).await;
+    let mut count = 0;
+    let mut send = async |t: &Test, event: &Value| {
+        count += 1;
+        polar(t, &key, &format!("evt-{count}"), unix_now(), event).await
+    };
+    let plan = async |t: &Test, op: &Session| {
+        let html = t.html(op, "acme").await;
+        let plan = between(&html, "<h2>Plan</h2><p>", ",").to_owned();
+        (plan, html.contains("Suspended: queries"))
+    };
+    let is = |plan: &str, suspended| (plan.to_owned(), suspended);
+
+    // Not paid yet: nothing changes.
+    let event = subscription("created", 1, "incomplete", "prod-pro");
+    assert!(send(&t, &event).await.1.contains("ignored"));
+    assert_eq!(plan(&t, &op).await, is("free", false));
+
+    send(&t, &subscription("active", 2, "active", "prod-pro")).await;
+    assert_eq!(plan(&t, &op).await, is("pro", false));
+    let url = api.url();
+    let fields = [("workspace", "main"), ("repo", "api"), ("remote", &url)];
+    t.act(&op, "acme", "add-repo", &fields).await;
+    let read = t.key(&op, "acme", &[("read", "on")]).await;
+    t.synced(&read, 1).await;
+
+    send(&t, &subscription("updated", 3, "active", "prod-team")).await;
+    assert_eq!(plan(&t, &op).await, is("team", false));
+
+    // Signed but wrong: refused, and nothing changes.
+    let mut stranger = subscription("active", 4, "active", "prod-pro");
+    stranger["data"]["metadata"]["org_id"] = json!("nobody");
+    let mut anonymous = stranger.clone();
+    anonymous["data"]["metadata"] = json!({ "reference_id": "acme" });
+    for (event, expected) in [
+        (
+            subscription("active", 4, "active", "prod-other"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            subscription("updated", 4, "surprise", "prod-pro"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (anonymous, StatusCode::UNPROCESSABLE_ENTITY),
+        (stranger, StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(send(&t, &event).await.0, expected, "{event}");
+        assert_eq!(plan(&t, &op).await, is("team", false));
+    }
+    let order = json!({"type": "order.paid", "timestamp": "2026-12-01T10:00:04Z", "data": {}});
+    assert!(send(&t, &order).await.1.contains("ignored"));
+
+    // A failed payment stops the service, a recovered one brings it back.
+    send(&t, &subscription("past_due", 5, "past_due", "prod-team")).await;
+    assert_eq!(plan(&t, &op).await, is("team", true));
+    let r = t.rpc(&read, "/mcp", "tools/list", json!({})).await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    send(&t, &subscription("active", 6, "active", "prod-team")).await;
+    assert_eq!(plan(&t, &op).await, is("team", false));
+
+    // The end is planned: the period already paid goes on.
+    send(&t, &subscription("canceled", 7, "active", "prod-team")).await;
+    assert_eq!(plan(&t, &op).await, is("team", false));
+    // The status can still say active when access is revoked.
+    let revoked = subscription("revoked", 8, "active", "prod-team");
+    assert!(
+        polar(&t, &key, "revoked", unix_now(), &revoked)
+            .await
+            .1
+            .contains("applied")
+    );
+    assert_eq!(plan(&t, &op).await, is("free", false));
+
+    // The same delivery again changes nothing, even after a restart.
+    t.act(&op, "acme", "set-plan", &[("plan", "pro")]).await;
+    t.restart().await;
+    let op = t.sign_in(OPERATOR).await;
+    let (status, answer) = polar(&t, &key, "revoked", unix_now(), &revoked).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(answer.contains("duplicate"), "{answer}");
+    assert_eq!(plan(&t, &op).await, is("pro", false));
+    send(&t, &subscription("updated", 9, "unpaid", "prod-team")).await;
+    assert_eq!(plan(&t, &op).await, is("free", false));
+
+    // Subscribing again, known by the external id this time, finds everything.
+    let mut back = subscription("active", 10, "active", "prod-pro");
+    back["data"]["metadata"] = json!({});
+    back["data"]["customer"]["external_id"] = json!("acme");
+    send(&t, &back).await;
+    let (refused, _) = t
+        .tool(&read, "get_symbol_source", json!({"symbol": "apply_fee"}))
+        .await;
+    assert!(!refused);
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn client_addresses_are_read_from_a_trusted_proxy_only() {
+    for (trust_proxy, headers, limited) in [
+        (true, ["cf-connecting-ip", "cf-connecting-ip"], false),
+        (true, ["x-forwarded-for", "x-forwarded-for"], false),
+        // Anyone can write these when no proxy is declared.
+        (false, ["cf-connecting-ip", "x-forwarded-for"], true),
+    ] {
+        let t = Test::start(|c| {
+            c.trust_proxy = trust_proxy;
+            c.requests_per_minute_per_ip = 1;
+        })
+        .await;
+        let get = async |headers: &[(&str, &str)]| {
+            let mut request = t.http.get(format!("{}/admin/login", t.base));
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            request.send().await.unwrap().status() == StatusCode::TOO_MANY_REQUESTS
+        };
+        assert!(!get(&[(headers[0], "203.0.113.1")]).await);
+        assert_eq!(get(&[(headers[1], "203.0.113.2")]).await, limited);
+        if trust_proxy {
+            // A made-up Cloudflare header does not hide the address the proxy saw.
+            let forged = [
+                ("cf-connecting-ip", "203.0.113.9"),
+                ("x-forwarded-for", "203.0.113.2"),
+            ];
+            assert!(get(&forged).await);
+        }
+        t.stop().await;
+    }
 }
 
 /// What the browser was sent to the identity provider with.

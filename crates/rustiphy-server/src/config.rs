@@ -8,13 +8,15 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use reqwest::Url;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::plan::Edition;
 use crate::tenant::{Role, is_slug};
 
 const MASTER_KEY: &str = "RUSTIPHY_MASTER_KEY";
 const ADMIN_TOKEN: &str = "RUSTIPHY_ADMIN_TOKEN";
+const POLAR_PRODUCT_PRO: &str = "POLAR_PRODUCT_ID_PRO";
+const POLAR_PRODUCT_TEAM: &str = "POLAR_PRODUCT_ID_TEAM";
 /// Secrets shorter than this can be guessed.
 const MIN_SECRET: usize = 32;
 
@@ -142,9 +144,31 @@ pub struct DomainRule {
 #[serde(deny_unknown_fields)]
 pub struct BillingConfig {
     pub provider: String,
+    /// Shown in the logs. What selects the environment is the secret and the
+    /// product ids, which are different in the sandbox.
+    #[serde(default)]
+    pub mode: BillingMode,
     pub webhook_secret_env: String,
     #[serde(skip)]
     pub webhook_secret: Secret,
+    /// Read from the environment for `polar` only.
+    #[serde(skip)]
+    pub products: Products,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BillingMode {
+    #[default]
+    Sandbox,
+    Production,
+}
+
+/// Product id of each paid plan at the provider.
+#[derive(Debug, Clone, Default)]
+pub struct Products {
+    pub pro: String,
+    pub team: String,
 }
 
 /// A value that never shows in a debug print.
@@ -209,6 +233,17 @@ impl Config {
         }
         if let Some(billing) = &mut config.billing {
             billing.webhook_secret = strong(&billing.webhook_secret_env)?;
+            if billing.provider == "polar" {
+                let id = |name| secret(name).map(|id| id.expose().to_owned());
+                billing.products = Products {
+                    pro: id(POLAR_PRODUCT_PRO)?,
+                    team: id(POLAR_PRODUCT_TEAM)?,
+                };
+                ensure!(
+                    billing.products.pro != billing.products.team,
+                    "{POLAR_PRODUCT_PRO} and {POLAR_PRODUCT_TEAM} are the same product"
+                );
+            }
         }
         config.check()?;
         Ok(config)

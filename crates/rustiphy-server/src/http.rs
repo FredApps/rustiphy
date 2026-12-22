@@ -322,18 +322,27 @@ async fn billing(
         .as_ref()
         .filter(|p| p.name() == name)
         .ok_or(AppError::NotFound("billing provider"))?;
-    let event = provider.event(&headers, &body);
-    if matches!(event, Err(AppError::Unauthorized)) {
-        app.failures.take(&client.0)?;
+    let mode = app.config.billing.as_ref().map(|b| b.mode);
+    let applied = provider.event(&headers, &body).and_then(|event| {
+        let Some(event) = event else {
+            return Ok("ignored".to_owned());
+        };
+        let outcome = app.store.apply_billing(provider.name(), &event)?;
+        let outcome = format!("{outcome:?}").to_lowercase();
+        crate::log(
+            "billing",
+            json!({ "provider": name, "mode": mode, "org": event.org, "outcome": outcome }),
+        );
+        Ok(outcome)
+    });
+    match &applied {
+        Err(AppError::Unauthorized) => app.failures.take(&client.0)?,
+        // Signed, yet not applied: someone may have paid for nothing.
+        Err(e) => crate::log(
+            "billing",
+            json!({ "provider": name, "mode": mode, "error": e.to_string() }),
+        ),
+        Ok(_) => {}
     }
-    let Some(event) = event? else {
-        return Ok(Json(json!({ "outcome": "ignored" })));
-    };
-    let outcome = app.store.apply_billing(provider.name(), &event)?;
-    let outcome = format!("{outcome:?}").to_lowercase();
-    crate::log(
-        "billing",
-        json!({ "provider": name, "org": event.org, "outcome": outcome }),
-    );
-    Ok(Json(json!({ "outcome": outcome })))
+    Ok(Json(json!({ "outcome": applied? })))
 }

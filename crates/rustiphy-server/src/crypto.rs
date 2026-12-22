@@ -19,10 +19,14 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     Sha256::digest(data).into()
 }
 
-pub fn hmac_hex(key: &[u8], data: &[u8]) -> String {
+pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes keys of any length");
     mac.update(data);
-    hex(&mac.finalize().into_bytes())
+    mac.finalize().into_bytes().into()
+}
+
+pub fn hmac_hex(key: &[u8], data: &[u8]) -> String {
+    hex(&hmac_sha256(key, data))
 }
 
 /// Constant-time equality. Digests are compared so that lengths do not leak either.

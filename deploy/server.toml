@@ -49,7 +49,10 @@ loaded_workspaces = 32
 #: org = "acme"
 #: role = "developer"
 
-# "mock" works, for tests. "polar", "paddle" and "lemonsqueezy" answer 501 for now.
+# "polar" also reads POLAR_PRODUCT_ID_PRO and POLAR_PRODUCT_ID_TEAM from the
+# environment. "mock" is for tests. "paddle" and "lemonsqueezy" answer 501 for now.
+# mode is "sandbox" or "production": the secret and the ids must come from the same one.
 #: [billing]
-#: provider = "mock"
-#: webhook_secret_env = "RUSTIPHY_BILLING_SECRET"
+#: provider = "polar"
+#: mode = "sandbox"
+#: webhook_secret_env = "POLAR_WEBHOOK_SECRET"

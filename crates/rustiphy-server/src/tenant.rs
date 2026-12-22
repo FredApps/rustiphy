@@ -49,6 +49,8 @@ pub struct Org {
     pub workspaces: BTreeMap<String, Workspace>,
     /// Time of the last billing event applied, so that a late one is ignored.
     pub billed_at: u64,
+    /// Subscription the plan comes from, for providers that name it.
+    pub subscription: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -252,6 +254,7 @@ impl std::fmt::Display for RepoKey {
 pub struct BillingEvent {
     pub id: String,
     pub org: String,
+    pub subscription: Option<String>,
     pub at: u64,
     pub change: BillingChange,
 }
@@ -270,6 +273,8 @@ pub enum BillingOutcome {
     Duplicate,
     /// A more recent event was applied first.
     Stale,
+    /// The end of a subscription another one has replaced.
+    Superseded,
 }
 
 pub fn now() -> u64 {
@@ -499,6 +504,7 @@ impl Store {
                 members: [(owner.clone(), Role::Owner)].into(),
                 workspaces: BTreeMap::new(),
                 billed_at: 0,
+                subscription: None,
             })?;
             tx.audit(
                 name,
@@ -930,14 +936,29 @@ impl Store {
             }
             let mut org = tx.org(&event.org)?;
             tx.put(BILLING_EVENTS, &id, &now())?;
-            let stale = event.at < org.billed_at;
+            let replaced = matches!(
+                (&org.subscription, &event.subscription),
+                (Some(current), Some(other)) if current != other
+            );
+            let outcome = if event.at < org.billed_at {
+                BillingOutcome::Stale
+            } else if replaced && !matches!(event.change, BillingChange::Active(_)) {
+                BillingOutcome::Superseded
+            } else {
+                BillingOutcome::Applied
+            };
             let what = match event.change {
                 BillingChange::Active(plan) => plan.as_str(),
                 BillingChange::PaymentFailed => "payment failed",
                 BillingChange::Canceled => "canceled",
             };
-            if !stale {
+            if outcome == BillingOutcome::Applied {
                 org.billed_at = event.at;
+                // shortcut: with two active subscriptions the last event wins, which
+                // Polar prevents by default; compare their plans if that changes.
+                if event.subscription.is_some() {
+                    org.subscription.clone_from(&event.subscription);
+                }
                 match event.change {
                     BillingChange::Active(plan) => {
                         org.plan = plan;
@@ -951,13 +972,13 @@ impl Store {
                 }
                 tx.put_org(&org)?;
             }
-            let outcome = if stale { "ignored, late" } else { "ok" };
-            tx.audit(&org.slug, provider, "billing", what, outcome)?;
-            Ok(if stale {
-                BillingOutcome::Stale
-            } else {
-                BillingOutcome::Applied
-            })
+            let shown = match outcome {
+                BillingOutcome::Stale => "ignored, late",
+                BillingOutcome::Superseded => "ignored, replaced subscription",
+                _ => "ok",
+            };
+            tx.audit(&org.slug, provider, "billing", what, shown)?;
+            Ok(outcome)
         })
     }
 }
@@ -1225,15 +1246,17 @@ mod tests {
     fn billing_events_apply_once_and_in_order() {
         let (_dir, s) = store(Edition::Cloud);
         org(&s, "acme", Plan::Free);
-        let send = |id: &str, at, change| {
+        let from = |subscription: Option<&str>, id: &str, at, change| {
             let event = BillingEvent {
                 id: id.to_owned(),
                 org: "acme".to_owned(),
+                subscription: subscription.map(str::to_owned),
                 at,
                 change,
             };
             s.apply_billing("mock", &event).unwrap()
         };
+        let send = |id: &str, at, change| from(None, id, at, change);
         let state = || {
             let o = s.org("acme").unwrap();
             (o.plan, o.suspended)
@@ -1248,6 +1271,22 @@ mod tests {
         assert_eq!(state(), (Plan::Team, true));
         assert_eq!(send("3", 30, Canceled), BillingOutcome::Applied);
         assert_eq!(state(), (Plan::Free, false));
+
+        // The end of the old subscription does not close the one that replaced it.
+        from(Some("old"), "4", 40, Active(Plan::Pro));
+        from(Some("new"), "5", 50, Active(Plan::Team));
+        for (id, change) in [("6", PaymentFailed), ("7", Canceled)] {
+            let outcome = from(Some("old"), id, 60, change);
+            assert_eq!(outcome, BillingOutcome::Superseded);
+            assert_eq!(state(), (Plan::Team, false));
+        }
+        from(Some("new"), "8", 70, Canceled);
+        assert_eq!(state(), (Plan::Free, false));
+
+        // Organizations stored before subscriptions were named still open.
+        let mut stored = serde_json::to_value(s.org("acme").unwrap()).unwrap();
+        stored.as_object_mut().unwrap().remove("subscription");
+        assert!(serde_json::from_value::<Org>(stored).is_ok());
     }
 
     #[test]
