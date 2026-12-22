@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use petgraph::visit::{EdgeRef, IntoEdgeReferences};
-use rustiphy_core::workspace::{FILE_NAME, Workspace, WorkspaceConfig};
+use rustiphy_core::workspace::{FILE_NAME, Workspace, WorkspaceConfig, restrict};
 use rustiphy_core::{CodeGraph, GraphStore, NodeKind, scan};
 
 fn write(root: &Path, rel: &str, src: &str) {
@@ -615,4 +615,32 @@ fn contracts_need_generated_code_not_just_names() {
             "contract web:a.ts::resolvers -> idl:s.graphql::Query.items",
         ]
     );
+}
+
+#[test]
+fn a_restricted_graph_holds_nothing_of_the_other_repositories() {
+    let dir = tempfile::tempdir().unwrap();
+    copy_demo(dir.path());
+    let ws = open(dir.path());
+    let full = ws.federate().graph;
+    for repo in &ws.repos {
+        let part = restrict(&full, &BTreeSet::from([repo.id.clone()]));
+        let mine = format!("{}:", repo.id);
+        let (nodes, edges) = dump(&part);
+        assert!(!nodes.is_empty());
+        let of = |all: Vec<String>| -> Vec<String> {
+            all.into_iter().filter(|n| n.starts_with(&mine)).collect()
+        };
+        assert_eq!(nodes, of(dump(&full).0));
+        assert!(edges.len() < dump(&full).1.len());
+        for ix in part.nodes_by_id() {
+            let n = &part.graph()[ix];
+            assert!(
+                n.path.starts_with(&mine) && n.id.starts_with(&mine),
+                "{n:?}"
+            );
+        }
+    }
+    let every: BTreeSet<String> = ws.repos.iter().map(|r| r.id.clone()).collect();
+    assert_eq!(dump(&restrict(&full, &every)), dump(&full));
 }
