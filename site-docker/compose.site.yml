@@ -1,0 +1,29 @@
+# From the repository root: docker compose -f site-docker/compose.site.yml up -d --build
+name: rustiphy-site
+
+services:
+  rustiphy-site:
+    build:
+      context: ..
+      dockerfile: site-docker/Dockerfile
+    image: rustiphy-site:latest
+    container_name: rustiphy-site
+    restart: unless-stopped
+    # No published port: the tunnel reaches http://rustiphy-site:8080.
+    networks:
+      - tunnel
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  tunnel:
+    name: rustiphy-test_default
+    external: true
