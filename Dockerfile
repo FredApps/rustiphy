@@ -12,8 +12,10 @@ RUN CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-$(nproc)} cargo build --release --locke
     && strip target/release/rustiphy
 
 FROM debian:bookworm-slim
+# git only needs Perl for commands the server never runs: 50 MB less.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git \
+    && dpkg --purge --force-depends perl perl-modules-5.36 libperl5.36 git-man \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --create-home --shell /usr/sbin/nologin rustiphy \
     && install -d -o rustiphy -g rustiphy -m 0700 /data
