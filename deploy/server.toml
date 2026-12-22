@@ -2,7 +2,7 @@
 # from an environment variable NAME, or from the file NAME_FILE points to.
 # Lines starting with "#: " are examples to uncomment.
 
-# Address users and webhooks reach the server at.
+# Address users and webhooks reach the server at, such as "https://api.rustiphy.xyz".
 public_url = "http://localhost:7850"
 
 # "cloud" applies the plans. "self-hosted-unlimited" is for a private server.
