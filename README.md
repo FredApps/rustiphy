@@ -6,17 +6,18 @@ Supported languages: **Rust**, **Python**, **JavaScript**, **TypeScript**, and *
 
 ## Why rustiphy? (Benchmarks)
 
-`rustiphy` 0.1.0 against `graphify` 0.9.132, both run in the same session on the same Windows machine (single runs, except the rustiphy re-run: median of 5), code only, no LLM calls. Tokens are counted with `o200k`; each cell reads graphify / rustiphy.
+`rustiphy` 0.1.0 against `graphify` 0.9.132 on the same Windows machine (graphify single runs, rustiphy medians of 5), code only, no LLM calls. Tokens are counted with `o200k`; each cell reads graphify / rustiphy.
 
-| Metric | kalyz-portal (153 files) | LLM-Surgeon (398 files) | mistral.rs (1,234 files) |
+| Metric | kalyz-portal (153 files) | LLM-Surgeon (475 files) | mistral.rs (1,234 files) |
 | :--- | :--- | :--- | :--- |
-| Full index build | 6.0 s / **0.42 s** | 18.5 s / **0.50 s** | 156 s / **6.3 s** |
-| Re-run without changes | 2.4 s / **0.05 s** | 2.8 s / **0.15 s** | 5.2 s / **0.84 s** |
-| Index size on disk | 3.5 MB / **0.6 MB** | 38.9 MB / **4.5 MB** | 165 MB / **17.8 MB** |
-| Architecture overview, tokens | 5,307 / **900 max** | 26,351 / **900 max** | 65,536 / **900 max** |
+| Full index build | 6.0 s / **0.14 s** | 18.5 s / **0.66 s** | 156 s / **1.58 s** |
+| Re-run without changes | 2.4 s / **0.03 s** | 2.8 s / **0.05 s** | 5.2 s / **0.10 s** |
+| Incremental refresh (1 file / 10 files) | n/a / **0.07 / 0.09 s** | n/a / **0.17 / 0.27 s** | n/a / **0.49 / 0.54 s** |
+| Index size on disk | 3.5 MB / **0.6 MB** | 38.9 MB / **6.1 MB** | 165 MB / **21.4 MB** |
+| Architecture overview, tokens | 5,307 / **871** | 26,351 / **898** | 65,536 / **866** |
 | Symbol query, average tokens | 1,722 / **876** | 1,146 / **762** | 1,221 / **889** |
 
-The overview compares `GRAPH_REPORT.md` with `get_architecture_map`. The query row averages the same 5 symbols per repository with default settings; `graphify` returned no node for 2 of the 5 on LLM-Surgeon and on mistral.rs, which lowers its average there.
+The overview compares `GRAPH_REPORT.md` with `get_architecture_map` at its default 900-token budget. The query row averages the same 5 symbols per repository with default settings; `graphify` returned no node for 2 of the 5 on LLM-Surgeon and on mistral.rs, which lowers its average there. Incremental refresh times are wall-clock medians of 5 runs for editing one file or ten files and running `rustiphy build`.
 
 ## Install
 
@@ -86,24 +87,33 @@ Or add the JSON equivalent to `~/.claude.json` or a project `.mcp.json`:
 `rustiphy mcp [PATH]` indexes the current directory when PATH is omitted and keeps the
 graph current with a file watcher.
 
-The MCP server exposes `get_architecture_map`, `search_symbols`, `get_context_slice`,
-`get_file_skeleton` and `find_callers`.
+The MCP server exposes `get_architecture_map`, `search_symbols`, `get_context_slice`, `get_symbol_source`, `get_file_skeleton` and `find_callers`.
 
 - `get_file_skeleton` takes `token_budget` (default 3000); longer skeletons are cut at a
   line boundary with a note.
+- `get_symbol_source` returns the exact source lines of one symbol, resolved by node id, qualified
+  name or unique short name; ambiguous names list the matching ids. It reads the file fresh from
+  disk and takes `max_lines` (default 200, max 1000) and `token_budget` (default 3000).
 - `search_symbols` takes `path` (path prefix) and `lang` (rust, python, ts, js, tsx or an
   extension) next to `kind` and `limit`.
 - `get_context_slice` and `find_callers` answer in a compact format: symbols grouped by
   file, then edges as `from>to` or `to<from`. Pass `verbose: true` to `get_context_slice`
   for one full row per symbol and edge, with communities.
 - A name shared by more than 5 symbols returns the list of ids to choose from.
-- Limits per call: `depth` 6, `limit` 100, `token_budget` 100 to 8000. Unknown parameters
-  are refused.
+- Limits per call: `depth` 6, `limit` 100, `max_lines` 1000, `token_budget` 100 to 8000.
+  Unknown parameters are refused.
 
 ## Index and performance
 
 - The index lives in `.rustiphy/index.redb`. Files are re-read only when their size or
   modification time changed (an edit made in the last 2 seconds is always re-hashed).
+- Rust method calls resolve through the receiver's inferred type: parameters and annotated
+  `let`s, constructors such as `Type::new()` or struct literals, and struct fields. An untyped
+  receiver never falls back to a repo-wide guess, so a std method name on an unknown receiver
+  produces no edge.
+- JavaScript and TypeScript imports honor `compilerOptions.paths` and `baseUrl` from
+  `tsconfig.json` or `jsconfig.json` at the repository root; configured aliases map to exact
+  files. Without a config, `@/` and `~/` keep the generic root-alias fallback.
 - Skipped by default: `.git`, `target`, `node_modules`, `.venv`, `venv`, `__pycache__`,
   `dist`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.tox`, `.mypy_cache`, `.pytest_cache`,
   anything in `.gitignore` or `.ignore`, minified bundles (by name or by line length),
