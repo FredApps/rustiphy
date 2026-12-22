@@ -1,0 +1,17 @@
+@import url("base.css");
+@import "theme/dark.css";
+
+/* Doc.
+ * More. */
+:root {
+  --brand: #fff;
+  --gap: 4px;
+}
+
+.button, #main > a:hover { color: var(--brand); }
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (min-width: 10px) { .button { color: red; } }

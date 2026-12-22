@@ -1,0 +1,106 @@
+=== Justfile just heuristic
+Const version 1-1 | version := "1.0"
+Function build 4-5 | build target="release"
+Function test 7-8 | test: build
+=== Makefile make heuristic
+Const CC 1-1 | CC := gcc
+Function all 4-4 | all: build test
+Function build 6-7 | build: main.c
+Function test 9-10 | test
+=== sample.bat batch heuristic
+Function build 6-8 | :build
+=== sample.clj clojure heuristic
+Module acme.core 1-2 | (ns acme.core
+Const limit 4-4 | (def limit 3)
+Function helper 6-7 | (defn helper [x]
+Function run 9-12 | (defn run
+=== sample.cu cuda heuristic
+Function saturate 3-5 | static __device__ float saturate(float x)
+Function apply 7-12 | __global__ void apply(float *data, int n)
+  sample.cu#apply -Calls-> sample.cu#saturate
+  ? Imports kernels file:kernels.h
+  ? Calls saturate 
+=== sample.glsl glsl heuristic
+Const PI 2-2 | #define PI 3.14159
+Const modelView 6-6 | uniform mat4 modelView
+Struct Light 8-10 | struct Light
+Function falloff 13-15 | float falloff(float d)
+Function main 17-20 | void main()
+  sample.glsl#main -Calls-> sample.glsl#falloff
+  ? Imports noise file:common/noise.glsl
+  ? Calls falloff 
+=== sample.hs haskell heuristic
+Struct Token 9-12 | data Token
+Type Tokens 14-14 | type Tokens = [Token]
+Trait Pretty 16-17 | class Pretty a where
+Function parse 20-22 | parse :: String -> Tokens
+Function toToken 24-27 | toToken :: String -> Token
+  sample.hs#parse -Calls-> sample.hs#toToken
+  ? Imports Map file:Data/Map
+  ? Imports Lexer file:Acme/Lexer
+  ? Calls toToken 
+=== sample.jl julia heuristic
+Module Shapes 1-20 | module Shapes
+Struct Shapes.Circle 5-7 | struct Circle
+Function Shapes.area 9-14 | function area(c::Circle)
+Function Shapes.scale 16-18 | function scale(x)
+  sample.jl#Shapes.area -Calls-> sample.jl#Shapes.scale
+  ? Imports util file:util.jl
+  ? Calls scale 
+=== sample.luau luau heuristic
+Type Profile 5-7 | export type Profile
+Const MAX_COINS 9-9 | local MAX_COINS = 100
+Method Service.new 14-20 | function Service.new(): Profile
+Method Service.Destroy 22-24 | function Service:Destroy()
+Function clamp 26-28 | local function clamp(n: number): number
+  sample.luau#Service.new -Calls-> sample.luau#clamp
+  ? Imports Signal file:/Signal
+  ? Calls clamp 
+=== sample.nim nim heuristic
+Struct Point 4-5 | Point* = object
+Function add 7-9 | proc add*(a, b: int): int = ## Doc
+Function main 11-12 | proc main()
+  sample.nim#main -Calls-> sample.nim#add
+  ? Imports strutils file:std/strutils
+  ? Calls add 
+=== sample.nix nix heuristic
+Const version 5-5 | version = "1.0"
+Function greet 6-6 | greet = name: "hello ${name}"
+Const helpers 7-7 | helpers = import ./lib/helpers.nix
+Const shell 10-13 | shell = pkgs.mkShell
+  ? Imports helpers file:/lib/helpers.nix
+=== sample.ps1 powershell heuristic
+Function Get-Thing 6-12 | function Get-Thing
+Function Format-Thing 14-16 | function Format-Thing($Value)
+Class Widget 18-23 | class Widget
+Method Widget.Draw 20-22 | [void] Draw([int]$x)
+Enum Color 25-25 | enum Color
+  ? Imports common file:lib/common.ps1
+=== sample.scss scss heuristic
+Const gap 3-3 | $gap: 4px
+Macro card 5-8 | @mixin card($pad)
+  ? Imports colors file:theme/colors
+=== sample.sol solidity heuristic
+Class Vault 8-35 | contract Vault is Ownable
+Const Vault.FEE 9-9 | uint256 public constant FEE = 3
+Struct Vault.Position 11-13 | struct Position
+Type Vault.Deposited 15-15 | event Deposited(address who, uint256 amount)
+Method Vault.onlyOpen 17-19 | modifier onlyOpen()
+Method Vault.constructor 21-23 | constructor(address owner)
+Method Vault.deposit 25-28 | function deposit(uint256 amount) external onlyOpen returns (uint256)
+Method Vault.fee 30-32 | function fee(uint256 amount) internal pure returns (uint256)
+Method Vault.init 34-34 | function init(address owner) internal
+Interface IVault 37-39 | interface IVault
+Method IVault.deposit 38-38 | function deposit(uint256 amount) external returns (uint256)
+  sample.sol#Vault.constructor -Calls-> sample.sol#Vault.init
+  sample.sol#Vault.deposit -Calls-> sample.sol#Vault.fee
+  ? Imports IERC20 file:/IERC20.sol
+  ? Imports Ownable file:/access/Ownable.sol
+  ? Calls init 
+  ? Calls fee 
+=== sample.zorg zorg heuristic
+Function launch 2-6 | fn launch(x)
+Function prepare 8-10 | fn prepare(x)
+Struct Rocket 12-14 | struct Rocket
+  sample.zorg#launch -Calls-> sample.zorg#prepare
+  ? Calls prepare 

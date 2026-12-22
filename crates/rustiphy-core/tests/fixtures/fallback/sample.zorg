@@ -1,0 +1,14 @@
+# A language nobody has heard of.
+fn launch(x) {
+    if x {
+        prepare(x)
+    }
+}
+
+fn prepare(x) {
+    return x
+}
+
+struct Rocket {
+    fuel: int
+}
