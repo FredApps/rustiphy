@@ -12,20 +12,21 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{DebouncedEventBatch, Debouncer, new_debouncer};
+use petgraph::stable_graph::NodeIndex;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{
     ErrorData as McpError, ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router,
 };
-use rustiphy_compact::dsl::Summaries;
+use rustiphy_compact::dsl::{Summaries, kind_label};
 use rustiphy_compact::map::{SearchFilter, architecture_map, search_symbols};
 use rustiphy_compact::{
     SliceQuery, TraversalDirection, count_tokens, skeletonize_file, slice_subgraph,
     truncate_to_budget,
 };
 use rustiphy_core::scan::read_source;
-use rustiphy_core::{CodeGraph, GraphStore, Lang, reconcile, sync_paths};
+use rustiphy_core::{CodeGraph, GraphStore, Lang, Node, reconcile, sync_paths};
 use rustiphy_llm::cached_summaries;
 use serde::Deserialize;
 
@@ -36,6 +37,8 @@ const DEBOUNCE: Duration = Duration::from_millis(150);
 const MAX_DEPTH: usize = 6;
 const MAX_ROWS: usize = 100;
 const MAX_BUDGET: usize = 8000;
+const DEFAULT_SOURCE_LINES: usize = 200;
+const MAX_SOURCE_LINES: usize = 1000;
 /// Below this not even the headers fit.
 const MIN_BUDGET: usize = 100;
 
@@ -100,6 +103,17 @@ struct SkeletonParams {
     file: String,
     #[schemars(description = "Functions whose bodies stay intact: bar, or Foo::bar for one type")]
     focus_symbols: Option<Vec<String>>,
+    #[schemars(description = "Hard cap on output tokens (default 3000)")]
+    token_budget: Option<usize>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SourceParams {
+    #[schemars(description = "Node id, qualified name (Foo::bar) or unique short name")]
+    symbol: String,
+    #[schemars(description = "Maximum source lines to return (default 200, at most 1000)")]
+    max_lines: Option<usize>,
     #[schemars(description = "Hard cap on output tokens (default 3000)")]
     token_budget: Option<usize>,
 }
@@ -278,6 +292,71 @@ impl RustiphyMcp {
     }
 
     #[tool(
+        description = "Exact source lines of one symbol, by node id, qualified name or unique name. Use instead of reading the file."
+    )]
+    async fn get_symbol_source(
+        &self,
+        Parameters(p): Parameters<SourceParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let (root, node) = {
+            let s = self.read();
+            match resolve_symbol(&s.graph, &p.symbol) {
+                Ok(node) => (s.root.clone(), node),
+                Err(msg) => return fail(msg),
+            }
+        };
+        let Some(abs) = inside(&root, &node.path) else {
+            return fail(format!("{} is not a file inside the repository", node.path));
+        };
+        let src = match read_source(&abs) {
+            Ok(src) => src,
+            Err(e) => return fail(e.to_string()),
+        };
+        let lines: Vec<&str> = src.lines().collect();
+        let start = node.start_line.max(1) as usize - 1;
+        let end = (node.end_line as usize).min(lines.len());
+        if start >= end || start >= lines.len() {
+            return fail(format!(
+                "{}: lines {}-{} are outside the file on disk ({} lines)",
+                node.path,
+                node.start_line,
+                node.end_line,
+                lines.len()
+            ));
+        }
+        let total = end - start;
+        let max_lines = p
+            .max_lines
+            .unwrap_or(DEFAULT_SOURCE_LINES)
+            .clamp(1, MAX_SOURCE_LINES);
+        let kept = total.min(max_lines);
+        let joined = lines[start..start + kept].join("\n");
+        let (code, token_cut) = truncate_to_budget(&joined, budget(p.token_budget, 3000));
+        let mut note = format!(
+            "[source] {}:{}-{} ({}, {} lines)",
+            node.path,
+            start + 1,
+            end,
+            kind_label(node.kind),
+            total
+        );
+        if kept < total {
+            note.push_str(&format!(
+                "; truncated to {kept} of {total} lines by max_lines, raise it or use get_file_skeleton"
+            ));
+        }
+        if token_cut > 0 {
+            note.push_str(&format!(
+                "; {token_cut} lines cut by token_budget, raise it or use get_file_skeleton"
+            ));
+        }
+        Ok(CallToolResult::success(vec![
+            ContentBlock::text(code),
+            ContentBlock::text(note),
+        ]))
+    }
+
+    #[tool(
         description = "Who calls, uses, imports or contains a symbol. Run before changing a signature or deleting code."
     )]
     async fn find_callers(
@@ -325,9 +404,60 @@ impl ServerHandler for RustiphyMcp {
             .with_instructions(
                 "Code graph of this repository, kept current as files change. Start with \
                  get_architecture_map, locate code with search_symbols, read it with \
-                 get_context_slice or get_file_skeleton instead of whole files, and run \
-                 find_callers before changing a signature.",
+                 get_symbol_source, get_context_slice or get_file_skeleton instead of whole \
+                 files, and run find_callers before changing a signature.",
             )
+    }
+}
+
+/// Exact id first, then qualified name, then unique short name. Ambiguous names
+/// come back as a list of ids so the caller can pick one.
+fn resolve_symbol(g: &CodeGraph, symbol: &str) -> Result<Node, String> {
+    let symbol = symbol.trim();
+    if symbol.is_empty() {
+        return Err("symbol is empty; pass a node id, qualified name or short name".to_owned());
+    }
+    if let Some(ix) = g.index_of(symbol) {
+        return Ok(g.graph()[ix].clone());
+    }
+    let graph = g.graph();
+    let last = symbol.rsplit("::").next().unwrap_or(symbol);
+    let last = last.rsplit('.').next().unwrap_or(last);
+    let qualified: Vec<NodeIndex> = g
+        .by_name(last)
+        .iter()
+        .copied()
+        .filter(|&ix| graph[ix].qualified_name == symbol)
+        .collect();
+    let candidates = if qualified.is_empty() {
+        g.by_name(symbol).to_vec()
+    } else {
+        qualified
+    };
+    match candidates.as_slice() {
+        [] => Err(format!("no symbol matches {symbol}; try search_symbols")),
+        [ix] => Ok(graph[*ix].clone()),
+        many => {
+            let mut msg = format!(
+                "symbol {symbol} is ambiguous ({} candidates); pass an exact id:\n",
+                many.len()
+            );
+            for ix in many.iter().take(MAX_ROWS) {
+                let n = &graph[*ix];
+                msg.push_str(&format!(
+                    "{}|{}|{}:{}-{}\n",
+                    n.id,
+                    kind_label(n.kind),
+                    n.path,
+                    n.start_line,
+                    n.end_line
+                ));
+            }
+            if many.len() > MAX_ROWS {
+                msg.push_str(&format!("... and {} more\n", many.len() - MAX_ROWS));
+            }
+            Err(msg)
+        }
     }
 }
 

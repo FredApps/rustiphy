@@ -138,6 +138,14 @@ fn test_mcp_tools_end_to_end() {
     )
     .unwrap();
     fs::write(root.join("secret.rs"), "fn hidden() {}\n").unwrap();
+    fs::write(root.join("src/a.rs"), "pub fn dup() -> u32 {\n    1\n}\n").unwrap();
+    fs::write(root.join("src/b.rs"), "pub fn dup() -> u32 {\n    2\n}\n").unwrap();
+    let wide_body: String = (0..80).map(|i| format!("    let v{i} = {i};\n")).collect();
+    fs::write(
+        root.join("src/wide.rs"),
+        format!("pub fn wide() -> i32 {{\n{wide_body}    0\n}}\n"),
+    )
+    .unwrap();
     let mut c = Client::start(root);
 
     assert_eq!(c.initialize()["serverInfo"]["name"], "rustiphy");
@@ -157,6 +165,7 @@ fn test_mcp_tools_end_to_end() {
             "get_architecture_map",
             "get_context_slice",
             "get_file_skeleton",
+            "get_symbol_source",
             "search_symbols"
         ]
     );
@@ -202,6 +211,59 @@ fn test_mcp_tools_end_to_end() {
     assert!(skeleton[0].contains("parse(\"x\")"), "focused body kept");
     assert!(skeleton[1].starts_with("[skeleton] src/lib.rs: "));
 
+    let (err, src) = c.call("get_symbol_source", json!({"symbol": "parse"}));
+    assert!(!err, "{src:?}");
+    assert_eq!(
+        src[0],
+        "pub fn parse(x: &str) -> u32 {\n    let n = x.len();\n    check(n as u32)\n}"
+    );
+    assert!(
+        src[1].starts_with("[source] src/lib.rs:1-4 (fn, 4 lines)"),
+        "{src:?}"
+    );
+
+    let (err, method) = c.call("get_symbol_source", json!({"symbol": "Parser::run"}));
+    assert!(!err, "{method:?}");
+    assert!(method[0].contains("parse(\"x\")"), "{method:?}");
+    assert!(
+        method[1].starts_with("[source] src/lib.rs:12-14 (method, 3 lines)"),
+        "{method:?}"
+    );
+
+    let (err, ambiguous) = c.call("get_symbol_source", json!({"symbol": "dup"}));
+    assert!(err, "{ambiguous:?}");
+    assert!(
+        ambiguous[0].contains("ambiguous")
+            && ambiguous[0].contains("src/a.rs#dup")
+            && ambiguous[0].contains("src/b.rs#dup"),
+        "{ambiguous:?}"
+    );
+    let (err, picked) = c.call("get_symbol_source", json!({"symbol": "src/a.rs#dup"}));
+    assert!(!err, "{picked:?}");
+    assert_eq!(picked[0], "pub fn dup() -> u32 {\n    1\n}");
+
+    let (err, cut) = c.call(
+        "get_symbol_source",
+        json!({"symbol": "parse", "max_lines": 2}),
+    );
+    assert!(!err, "{cut:?}");
+    assert_eq!(cut[0].lines().count(), 2);
+    assert!(cut[1].contains("max_lines"), "{cut:?}");
+
+    let (err, budgeted) = c.call(
+        "get_symbol_source",
+        json!({"symbol": "wide", "token_budget": 100}),
+    );
+    assert!(!err, "{budgeted:?}");
+    assert!(budgeted[1].contains("token_budget"), "{budgeted:?}");
+    assert!(budgeted[0].lines().count() < 82, "{budgeted:?}");
+
+    let (err, missing) = c.call("get_symbol_source", json!({"symbol": "no_such_symbol"}));
+    assert!(
+        err && missing[0].contains("no symbol matches"),
+        "{missing:?}"
+    );
+
     let (_, cut) = c.call(
         "get_file_skeleton",
         json!({"file": "src/lib.rs", "token_budget": 1}),
@@ -245,6 +307,11 @@ fn test_mcp_tools_end_to_end() {
         ),
         (
             "find_callers",
+            json!({"symbol": "parse", "budget": 5}),
+            "unknown field",
+        ),
+        (
+            "get_symbol_source",
             json!({"symbol": "parse", "budget": 5}),
             "unknown field",
         ),
