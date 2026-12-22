@@ -25,6 +25,7 @@ pub const EXCLUDED_DIRS: &[&str] = &[
     "venv",
     "__pycache__",
     ".rustiphy",
+    ".rustiphy-workspace",
     "dist",
     ".next",
     ".nuxt",
@@ -207,6 +208,18 @@ pub fn source_files(
     }
     found.sort_unstable_by(|a, b| a.rel.cmp(&b.rel));
     Ok((found, errors))
+}
+
+/// Every file under `root` whose name satisfies `wanted`, sorted: `(relative path, path)`.
+pub(crate) fn named_files(root: &Path, wanted: impl Fn(&str) -> bool) -> Vec<(String, PathBuf)> {
+    let mut found: Vec<(String, PathBuf)> = walker(root, None)
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+        .filter(|e| e.file_name().to_str().is_some_and(&wanted))
+        .map(|e| (relative(root, e.path()), e.into_path()))
+        .collect();
+    found.sort_unstable();
+    found
 }
 
 /// True when a path component is one of [`EXCLUDED_DIRS`] or the file is generated.

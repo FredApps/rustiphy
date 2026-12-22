@@ -16,6 +16,8 @@ pub enum NodeKind {
     Const,
     /// Named with its `!`, so it never mixes with a function of the same name.
     Macro,
+    /// An HTTP route or contract operation. Workspace graphs only, never stored in an index.
+    Route,
 }
 
 impl NodeKind {
@@ -38,6 +40,13 @@ pub enum EdgeKind {
     Inherits,
     /// A function passed as a value, or a constant read.
     Uses,
+    /// Links between repositories of a workspace, never stored in an index.
+    #[serde(rename = "package_dep")]
+    PackageDep,
+    #[serde(rename = "contract")]
+    Contract,
+    #[serde(rename = "http_call")]
+    HttpCall,
 }
 
 impl EdgeKind {
@@ -49,6 +58,9 @@ impl EdgeKind {
             Self::Implements => "implements",
             Self::Inherits => "inherits",
             Self::Uses => "uses",
+            Self::PackageDep => "package_dep",
+            Self::Contract => "contract",
+            Self::HttpCall => "http_call",
         }
     }
 
@@ -56,7 +68,9 @@ impl EdgeKind {
     pub fn accepts(self, target: NodeKind) -> bool {
         use NodeKind::*;
         match self {
-            Self::Contains | Self::Imports => true,
+            Self::Contains | Self::Imports | Self::PackageDep | Self::Contract | Self::HttpCall => {
+                true
+            }
             Self::Calls => {
                 matches!(target, Function | Method | Class | Struct | Const | Macro)
             }

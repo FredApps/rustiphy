@@ -1,0 +1,24 @@
+[workspace]
+name = "demo"
+
+[[repo]]
+id = "contracts"
+path = "contracts"
+
+[[repo]]
+id = "api"
+path = "api"
+hosts = ["api.demo.test"]
+
+[[repo]]
+id = "billing"
+path = "billing"
+hosts = ["billing"]
+
+[[repo]]
+id = "web"
+path = "web"
+
+[[repo]]
+id = "ui-kit"
+path = "ui-kit"

@@ -684,7 +684,7 @@ fn python(n: Ts, src: &str, path: &str, scope: &Scope, frames: &[Frame]) -> Opti
                 .flatten()
         }
         "import_statement" | "import_from_statement" => {
-            imports::python(n, src, path, scope).map(Item::Imports)
+            imports::python(n, src, path, scope.node == 0).map(Item::Imports)
         }
         _ => None,
     }

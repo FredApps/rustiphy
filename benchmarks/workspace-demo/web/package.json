@@ -1,0 +1,9 @@
+{
+  "name": "demo-web",
+  "version": "1.0.0",
+  "dependencies": {
+    "@demo/ui-kit": "file:../ui-kit",
+    "axios": "^1.7.0",
+    "graphql-tag": "^2.12.6"
+  }
+}

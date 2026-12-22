@@ -174,6 +174,64 @@ Patterns are linear-time regular expressions (no look-around) where `^` and `$` 
 - Binary files, files that are not UTF-8 (text analysis only), generated files, lockfiles, minified bundles, and `vendor`, `build`, `out`, `obj`, `Pods` directories (outside the five dedicated languages) are skipped.
 - SCSS goes through text analysis: its grammar crate does not compile with MSVC. Grammars cannot be loaded at run time: that needs `unsafe` dynamic libraries, which this workspace forbids.
 
+## Multi-repository workspaces
+
+Query several local repositories as one graph, with the links between them.
+
+```sh
+rustiphy workspace init ../api ../web  # write rustiphy-workspace.toml (no argument: every repository directly under the folder)
+rustiphy workspace build               # refresh indexes and links (--links prints each link with its proof)
+rustiphy workspace status              # repositories, links and problems, without building
+rustiphy workspace query SYMBOL...     # compact subgraph around symbols of any repository
+rustiphy mcp --workspace PATH          # MCP server over the whole workspace
+```
+
+`rustiphy-workspace.toml`:
+
+```toml
+[workspace]
+name = "shop"
+links = ["package_dep", "contract", "http_call"]  # optional, all by default
+
+[[repo]]
+id = "api"
+path = "../api"
+branch = "main"              # optional, only checked: a warning when the working tree is on another one
+hosts = ["api.shop.test"]    # optional, hosts it serves, for calls to absolute URLs
+exclude = ["legacy/"]        # optional, .gitignore patterns, workspace only
+
+[[repo]]
+id = "web"
+path = "../web"
+```
+
+- `rustiphy mcp` started in the workspace folder, or in a repository that a workspace file in a parent folder lists, serves the whole workspace. Any other repository behaves as before.
+- Ids: files are `repo:path`, symbols `repo:path::symbol`, routes `repo:path::GET /users/{id}`. A single repository keeps `path#symbol`.
+- Each repository keeps its own `.rustiphy/index.redb`. Facts and links live in `.rustiphy-workspace/links.redb` beside the workspace file. Consider adding `.rustiphy-workspace/` to `.gitignore`.
+
+| Link kind | What it connects |
+| --- | --- |
+| `package_dep` | `Cargo.toml`, `package.json`, `pyproject.toml` and `go.mod` dependencies, by name or local path; plus imported symbols for Rust, JavaScript/TypeScript and Python |
+| `contract` | OpenAPI operations with routes and calls of the same method and path, `openapi-typescript` schema types, Protobuf messages and services through generated modules, GraphQL root fields with `gql` documents and JavaScript resolver maps, literal paths to a contract file |
+| `http_call` | Literal `fetch`, `axios`, `reqwest`, `requests` and `httpx` calls with routes of axum, actix, express, fastify, FastAPI, Flask and Next.js |
+
+A link needs exactly one possible target. Anything ambiguous is left out and counted by `workspace build`.
+
+Limits:
+
+- URLs, prefixes and methods built at run time are not resolved.
+- Wildcard routes are not linked.
+- A relative URL is matched against every repository, so it links only when a single one serves that path.
+- Package versions are not compared.
+- Rust symbols are linked only when imported from the crate root.
+- Go dependencies link manifests only.
+- OpenAPI must be block YAML or indented JSON.
+- Next.js `basePath` and proxy rewrites are ignored.
+- Repositories may not contain one another.
+- `view`, `watch` and `enrich` work on one repository.
+
+Measurements are in [docs/WORKSPACE_BENCHMARKS.md](docs/WORKSPACE_BENCHMARKS.md).
+
 ## Index and performance
 
 - The index lives in `.rustiphy/index.redb`. Files are re-read only when their size or
@@ -207,6 +265,7 @@ rustiphy languages [PATH]        # list languages, their engine, Cargo feature a
 rustiphy enrich [PATH]           # summarize symbols with a local LLM
 rustiphy mcp [PATH]              # MCP server over stdio, with a live file watcher
 rustiphy watch [PATH]            # keep the index up to date as files change
+rustiphy workspace CMD           # several repositories as one: init, build, status, query
 
 ```
 

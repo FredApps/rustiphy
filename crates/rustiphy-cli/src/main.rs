@@ -6,15 +6,16 @@ mod semantic;
 mod setup;
 mod view;
 mod watch;
+mod workspace;
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use rustiphy_compact::dsl::Summaries;
 use rustiphy_compact::{SliceQuery, TraversalDirection, skeletonize_with, slice_subgraph};
-use rustiphy_core::LanguageRegistry;
 use rustiphy_core::scan::read_source;
+use rustiphy_core::{CodeGraph, LanguageRegistry};
 
 #[derive(Parser)]
 #[command(
@@ -51,6 +52,14 @@ enum Command {
     Mcp {
         #[arg(default_value = ".")]
         path: PathBuf,
+        /// Serve every repository of this workspace [default: the one PATH belongs to].
+        #[arg(long)]
+        workspace: Option<PathBuf>,
+    },
+    /// Index several local repositories and the links between them.
+    Workspace {
+        #[command(subcommand)]
+        command: workspace::Command,
     },
     /// Explore the code graph in a local web page.
     View {
@@ -71,18 +80,8 @@ enum Command {
     },
     /// Print the compact subgraph around symbols, within a token budget.
     Query {
-        /// Symbol names, qualified names, node ids or file paths.
-        #[arg(required = true)]
-        symbols: Vec<String>,
-        #[arg(long, default_value_t = 2)]
-        depth: usize,
-        #[arg(long, default_value_t = 900)]
-        budget: usize,
-        /// One full row per node and edge, with communities.
-        #[arg(long)]
-        verbose: bool,
-        #[arg(long, value_enum, default_value_t = Direction::Both)]
-        direction: Direction,
+        #[command(flatten)]
+        query: QueryArgs,
         /// Repository root.
         #[arg(long, default_value = ".")]
         path: PathBuf,
@@ -107,6 +106,35 @@ enum Command {
     },
     /// Register the MCP server and the rustiphy skill with every AI agent on this machine.
     Setup,
+}
+
+#[derive(Args)]
+struct QueryArgs {
+    /// Symbol names, qualified names, node ids or file paths.
+    #[arg(required = true)]
+    symbols: Vec<String>,
+    #[arg(long, default_value_t = 2)]
+    depth: usize,
+    #[arg(long, default_value_t = 900)]
+    budget: usize,
+    /// One full row per node and edge, with communities.
+    #[arg(long)]
+    verbose: bool,
+    #[arg(long, value_enum, default_value_t = Direction::Both)]
+    direction: Direction,
+}
+
+impl From<QueryArgs> for SliceQuery {
+    fn from(a: QueryArgs) -> Self {
+        Self {
+            seeds: a.symbols,
+            max_depth: a.depth,
+            token_budget: a.budget,
+            direction: a.direction.into(),
+            verbose: a.verbose,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -140,31 +168,15 @@ async fn main() -> Result<()> {
             llm,
         } => semantic::build(&path, semantic, &llm).await,
         Command::Enrich { path, llm } => semantic::enrich_index(&path, &llm).await,
-        Command::Mcp { path } => mcp::run(&path).await,
+        Command::Mcp { path, workspace } => mcp::run(&path, workspace.as_deref()).await,
+        Command::Workspace { command } => workspace::run(command),
         Command::View {
             path,
             port,
             no_open,
         } => view::run(&path, port, !no_open).await,
         Command::Watch { path } => watch::run(&path).await,
-        Command::Query {
-            symbols,
-            depth,
-            budget,
-            verbose,
-            direction,
-            path,
-        } => query(
-            &path,
-            SliceQuery {
-                seeds: symbols,
-                max_depth: depth,
-                token_budget: budget,
-                direction: direction.into(),
-                verbose,
-                ..SliceQuery::default()
-            },
-        ),
+        Command::Query { query: q, path } => query(&path, q.into()),
         Command::Skeleton { file, focus } => skeleton(&file, &focus),
         Command::Bench { path } => bench::run(&path),
         Command::Languages { path } => languages::run(&path),
@@ -181,7 +193,11 @@ fn query(path: &Path, mut q: SliceQuery) -> Result<()> {
         None => Summaries::default(),
     };
     q.repo = index::repo_name(&root);
-    let r = slice_subgraph(&g, &q);
+    print_slice(&g, &q)
+}
+
+fn print_slice(g: &CodeGraph, q: &SliceQuery) -> Result<()> {
+    let r = slice_subgraph(g, q);
     for s in &r.unresolved {
         eprintln!("[query] no symbol matches {s}");
     }

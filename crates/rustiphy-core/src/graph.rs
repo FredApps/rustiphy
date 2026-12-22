@@ -361,6 +361,41 @@ impl CodeGraph {
         self.files.keys().map(String::as_str)
     }
 
+    /// Adds a node of another graph, or a synthetic one, for a federated view.
+    /// Such a graph has no file records: it is rebuilt, never updated.
+    pub(crate) fn add_foreign(&mut self, node: Node, lang: Lang, community: u32) -> NodeIndex {
+        let ix = self.insert(node, lang);
+        self.communities.insert(ix, community);
+        ix
+    }
+
+    pub(crate) fn connect(&mut self, from: NodeIndex, to: NodeIndex, kind: EdgeKind) {
+        self.graph.add_edge(from, to, kind);
+    }
+
+    /// The symbol a Python or JavaScript importer of the file `rel` gets for `target`.
+    pub(crate) fn exposed(&self, rel: &str, target: &str) -> Option<NodeIndex> {
+        let file = *self.files.get(rel)?.nodes.first()?;
+        let resolver = Resolver {
+            g: self,
+            name_index: &mut HashMap::new(),
+        };
+        let (mut seen, mut hits) = (HashSet::new(), BTreeSet::new());
+        resolver.exposed_by(file, target, EdgeKind::Imports, &mut seen, &mut hits);
+        unique(hits.into_iter())
+    }
+
+    /// Smallest symbol of `rel` around a line, or its file node.
+    pub(crate) fn enclosing(&self, rel: &str, line: u32) -> Option<NodeIndex> {
+        let nodes = &self.files.get(rel)?.nodes;
+        nodes[1..]
+            .iter()
+            .copied()
+            .filter(|&i| (self.graph[i].start_line..=self.graph[i].end_line).contains(&line))
+            .min_by_key(|&i| self.graph[i].end_line - self.graph[i].start_line)
+            .or(nodes.first().copied())
+    }
+
     pub fn has_file(&self, rel: &str) -> bool {
         self.files.contains_key(rel)
     }
