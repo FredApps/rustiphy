@@ -1,0 +1,1034 @@
+//! The whole server over real HTTP, with real git repositories.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::extract::{Form, State};
+use axum::http::HeaderMap;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use hmac::{Hmac, KeyInit, Mac};
+use reqwest::{Client, Response, StatusCode, Url};
+use rustiphy_server::Server;
+use rustiphy_server::config::{BillingConfig, Config, DomainRule, OidcConfig, Secret, Secrets};
+use rustiphy_server::plan::Edition;
+use rustiphy_server::tenant::Role;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+const OPERATOR: &str = "operator-token-operator-token-operator";
+const BILLING: &str = "billing-secret-billing-secret-billing";
+
+fn hmac_hex(key: &str, body: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
+    mac.update(body.as_bytes());
+    let bytes = mac.finalize().into_bytes();
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A git repository on `main`, used as a remote.
+struct Origin(PathBuf);
+
+impl Origin {
+    fn new(dir: &Path, name: &str, files: &[(&str, &str)]) -> Self {
+        let origin = Self(dir.join("origins").join(name));
+        std::fs::create_dir_all(&origin.0).unwrap();
+        origin.git(&["init", "-q", "-b", "main"]);
+        origin.push(files);
+        origin
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .current_dir(&self.0)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    fn push(&self, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = self.0.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "-m", "change"]);
+    }
+
+    fn url(&self) -> String {
+        Url::from_file_path(&self.0).unwrap().into()
+    }
+}
+
+struct Test {
+    server: Option<Server>,
+    base: String,
+    http: Client,
+    config: Config,
+    dir: tempfile::TempDir,
+}
+
+/// Someone signed in to the admin pages.
+struct Session {
+    cookie: String,
+    csrf: String,
+}
+
+fn between<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
+    let start = text
+        .find(from)
+        .unwrap_or_else(|| panic!("{from} in {text}"))
+        + from.len();
+    &text[start..start + text[start..].find(to).unwrap()]
+}
+
+impl Test {
+    async fn start(change: impl FnOnce(&mut Config)) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config {
+            port: 0,
+            data_dir: dir.path().join("data"),
+            allow_local_remotes: true,
+            sync_debounce_ms: 100,
+            requests_per_minute_per_ip: 100_000,
+            requests_per_minute_per_key: 100_000,
+            auth_failures_per_minute_per_ip: 1000,
+            secrets: Secrets {
+                master_key: Secret::new("m".repeat(40)),
+                admin_token: Secret::new(OPERATOR.to_owned()),
+            },
+            ..Config::default()
+        };
+        change(&mut config);
+        let server = Server::start(config.clone()).await.unwrap();
+        let http = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        Self {
+            base: format!("http://{}", server.addr),
+            server: Some(server),
+            http,
+            config,
+            dir,
+        }
+    }
+
+    async fn restart(&mut self) {
+        self.server.take().unwrap().stop().await;
+        let server = Server::start(self.config.clone()).await.unwrap();
+        self.base = format!("http://{}", server.addr);
+        self.server = Some(server);
+    }
+
+    async fn sign_in(&self, token: &str) -> Session {
+        let r = self
+            .http
+            .post(format!("{}/admin/login", self.base))
+            .form(&[("token", token)])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        self.session(&r).await
+    }
+
+    async fn session(&self, r: &Response) -> Session {
+        let set = r.headers()["set-cookie"].to_str().unwrap();
+        assert!(set.contains("HttpOnly") && set.contains("SameSite=Lax") && set.contains("Secure"));
+        let cookie = set.split(';').next().unwrap().to_owned();
+        let mut session = Session {
+            cookie,
+            csrf: String::new(),
+        };
+        let mut page = self.page(&session, "/admin").await;
+        if let Some(to) = page.headers().get("location") {
+            let to = to.to_str().unwrap().to_owned();
+            page = self.page(&session, &to).await;
+        }
+        assert_eq!(page.status(), StatusCode::OK);
+        let html = page.text().await.unwrap();
+        session.csrf = between(&html, "name=\"csrf\" value=\"", "\"").to_owned();
+        session
+    }
+
+    async fn page(&self, s: &Session, path: &str) -> Response {
+        let url = format!("{}{path}", self.base);
+        let request = self.http.get(url).header("cookie", &s.cookie);
+        request.send().await.unwrap()
+    }
+
+    async fn html(&self, s: &Session, org: &str) -> String {
+        let page = self.page(s, &format!("/admin/orgs/{org}")).await;
+        page.text().await.unwrap()
+    }
+
+    async fn submit(
+        &self,
+        s: &Session,
+        path: &str,
+        fields: &[(&str, &str)],
+    ) -> (StatusCode, String) {
+        let mut form = vec![("csrf", s.csrf.as_str())];
+        form.extend(fields);
+        let r = self
+            .http
+            .post(format!("{}{path}", self.base))
+            .header("cookie", &s.cookie)
+            .form(&form)
+            .send()
+            .await
+            .unwrap();
+        (r.status(), r.text().await.unwrap())
+    }
+
+    async fn act(&self, s: &Session, org: &str, action: &str, fields: &[(&str, &str)]) -> String {
+        let path = format!("/admin/orgs/{org}/{action}");
+        let (status, html) = self.submit(s, &path, fields).await;
+        assert!(
+            status == StatusCode::OK || status == StatusCode::SEE_OTHER,
+            "{action}: {status} {html}"
+        );
+        html
+    }
+
+    /// An organization with a `main` workspace holding `repos`, all synced.
+    async fn org(&self, op: &Session, name: &str, plan: &str, repos: &[(&str, &Origin)]) {
+        let owner = format!("owner@{name}.test");
+        let fields = [("name", name), ("owner", owner.as_str()), ("plan", plan)];
+        let (status, html) = self.submit(op, "/admin/orgs", &fields).await;
+        assert_eq!(status, StatusCode::SEE_OTHER, "{html}");
+        self.act(op, name, "add-workspace", &[("workspace", "main")])
+            .await;
+        for (repo, origin) in repos {
+            let url = origin.url();
+            let fields = [("workspace", "main"), ("repo", repo), ("remote", &url)];
+            self.act(op, name, "add-repo", &fields).await;
+        }
+    }
+
+    async fn key(&self, s: &Session, org: &str, fields: &[(&str, &str)]) -> String {
+        let mut all = vec![("name", "test")];
+        all.extend(fields);
+        let html = self.act(s, org, "create-key", &all).await;
+        format!("rsk_{}", between(&html, "<code>rsk_", "</code>"))
+    }
+
+    async fn status(&self, key: &str) -> Value {
+        let url = format!("{}/api/status", self.base);
+        let r = self.http.get(url).bearer_auth(key).send().await.unwrap();
+        r.json().await.unwrap()
+    }
+
+    /// Waits until every repository `key` sees finished `runs` syncs, all successful.
+    async fn synced(&self, key: &str, runs: u64) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let status = self.status(key).await;
+            let repos: Vec<&Value> = status["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|w| w["repos"].as_array().unwrap())
+                .collect();
+            assert!(
+                repos.iter().all(|r| r["sync"]["status"] != "failed"),
+                "{status}"
+            );
+            let done = |r: &&Value| r["sync"]["status"] == "ok" && r["sync"]["runs"] == runs;
+            if !repos.is_empty() && repos.iter().all(done) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{status}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    async fn rpc(&self, key: &str, path: &str, method: &str, params: Value) -> Response {
+        self.http
+            .post(format!("{}{path}", self.base))
+            .bearer_auth(key)
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-06-18")
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
+            .send()
+            .await
+            .unwrap()
+    }
+
+    /// Whether the tool refused, and all it answered.
+    async fn tool(&self, key: &str, name: &str, arguments: Value) -> (bool, String) {
+        let params = json!({"name": name, "arguments": arguments});
+        let r = self.rpc(key, "/mcp", "tools/call", params).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let r: Value = r.json().await.unwrap();
+        let texts: Vec<&str> = r["result"]["content"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{r}"))
+            .iter()
+            .filter_map(|c| c["text"].as_str())
+            .collect();
+        (r["result"]["isError"] == true, texts.join("\n"))
+    }
+
+    async fn stop(mut self) {
+        self.server.take().unwrap().stop().await;
+    }
+}
+
+const API: &[(&str, &str)] = &[
+    (
+        "src/lib.rs",
+        "pub fn charge_card(amount: u32) -> u32 {\n    apply_fee(amount)\n}\n\npub fn apply_fee(amount: u32) -> u32 {\n    amount + 7\n}\n",
+    ),
+    ("README", "x"),
+];
+const VAULT: &[(&str, &str)] = &[(
+    "src/lib.rs",
+    "pub fn open_vault() -> &'static str {\n    \"vault-combination\"\n}\n",
+)];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_over_http_shows_a_key_its_repositories_only() {
+    let t = Test::start(|_| {}).await;
+    let api = Origin::new(t.dir.path(), "api", API);
+    let vault = Origin::new(t.dir.path(), "vault", VAULT);
+    let other = Origin::new(
+        t.dir.path(),
+        "other",
+        &[("a.py", "def globex_only():\n    return 1\n")],
+    );
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[("api", &api), ("vault", &vault)])
+        .await;
+    t.org(&op, "globex", "pro", &[("api", &other)]).await;
+    let all = t.key(&op, "acme", &[("read", "on")]).await;
+    let globex = t.key(&op, "globex", &[("read", "on")]).await;
+    let scope = [("read", "on"), ("workspace", "main"), ("repos", "api")];
+    let scoped = t.key(&op, "acme", &scope).await;
+    let sync_only = t.key(&op, "acme", &[("sync", "on")]).await;
+    t.synced(&all, 1).await;
+    t.synced(&globex, 1).await;
+
+    // The protocol, from the handshake to the source of a symbol.
+    let hello = json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}});
+    let r = t.rpc(&all, "/mcp", "initialize", hello).await;
+    let r: Value = r.json().await.unwrap();
+    assert_eq!(r["result"]["serverInfo"]["name"], "rustiphy", "{r}");
+    let r = t.rpc(&all, "/mcp/main", "tools/list", json!({})).await;
+    let r: Value = r.json().await.unwrap();
+    assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 6, "{r}");
+    let (_, source) = t
+        .tool(&all, "get_symbol_source", json!({"symbol": "charge_card"}))
+        .await;
+    assert!(source.contains("apply_fee(amount)"), "{source}");
+    assert!(source.contains("api:src/lib.rs:1-3"), "{source}");
+    let vault_id = "vault:src/lib.rs::open_vault";
+    let (_, source) = t
+        .tool(&all, "get_symbol_source", json!({"symbol": vault_id}))
+        .await;
+    assert!(source.contains("vault-combination"), "{source}");
+
+    // Neither the scoped key nor the other organization can tell that the vault exists.
+    for key in [&scoped, &globex] {
+        for (tool, arguments) in [
+            ("get_symbol_source", json!({"symbol": vault_id})),
+            ("get_symbol_source", json!({"symbol": "open_vault"})),
+            ("get_file_skeleton", json!({"file": "vault:src/lib.rs"})),
+            ("get_context_slice", json!({"symbols": ["open_vault"]})),
+            ("find_callers", json!({"symbol": vault_id})),
+            ("search_symbols", json!({"query": "open"})),
+            ("get_architecture_map", json!({})),
+        ] {
+            let (refused, text) = t.tool(key, tool, arguments.clone()).await;
+            assert!(
+                !text.contains("combination") && !text.contains("fn open"),
+                "{text}"
+            );
+            if arguments != json!({}) && tool != "search_symbols" {
+                assert!(refused, "{tool} {arguments}: {text}");
+            } else {
+                assert!(!text.contains("vault"), "{text}");
+            }
+        }
+        assert!(!t.status(key).await.to_string().contains("vault"));
+    }
+    let (refused, _) = t
+        .tool(&all, "get_symbol_source", json!({"symbol": "globex_only"}))
+        .await;
+    assert!(refused);
+    let (_, found) = t
+        .tool(
+            &scoped,
+            "get_file_skeleton",
+            json!({"file": "api:src/lib.rs"}),
+        )
+        .await;
+    assert!(found.contains("charge_card"), "{found}");
+
+    // Paths stay inside their repository.
+    let secret = t.config.data_dir.join("server.redb");
+    for file in [
+        "api:../vault/src/lib.rs",
+        "api:../../../../server.redb",
+        "api:src/../../vault/src/lib.rs",
+        "../vault/src/lib.rs",
+        &format!("api:{}", secret.display()),
+        "api:.git/config",
+    ] {
+        let (refused, text) = t
+            .tool(&scoped, "get_file_skeleton", json!({"file": file}))
+            .await;
+        assert!(refused && !text.contains("combination"), "{file}: {text}");
+    }
+    for path in ["/mcp/..%2Fglobex", "/mcp/missing"] {
+        let r = t.rpc(&all, path, "tools/list", json!({})).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // Permissions do not imply one another.
+    let r = t.rpc(&sync_only, "/mcp", "tools/list", json!({})).await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let sync = |key: String, repo: &'static str| {
+        let url = format!("{}/api/sync/main/{repo}", t.base);
+        let request = t.http.post(url).bearer_auth(key);
+        async move { request.send().await.unwrap().status() }
+    };
+    assert_eq!(sync(all.clone(), "api").await, StatusCode::FORBIDDEN);
+    assert_eq!(sync(sync_only.clone(), "nope").await, StatusCode::NOT_FOUND);
+    assert_eq!(sync(sync_only.clone(), "api").await, StatusCode::ACCEPTED);
+
+    // No key, a wrong one, then a revoked one.
+    for key in ["", "rsk_0_0", &format!("{all}0")] {
+        let r = t.rpc(key, "/mcp", "tools/list", json!({})).await;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(r.headers()["www-authenticate"], "Bearer");
+    }
+    let id = all.split('_').nth(1).unwrap();
+    t.act(&op, "acme", "revoke-key", &[("id", id)]).await;
+    let r = t.rpc(&all, "/mcp", "tools/list", json!({})).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+
+    // Counted for the organization that asked.
+    let html = t.html(&op, "acme").await;
+    let calls: u64 = between(&html, "MCP calls</span><b>", "</b>")
+        .parse()
+        .unwrap();
+    assert!(calls >= 10, "{calls}");
+    assert!(html.contains("tokens saved"));
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signed_pushes_sync_once_per_burst() {
+    let mut t = Test::start(|c| {
+        c.sync_debounce_ms = 400;
+        // Every sync compacts: it must not disturb the ones after it.
+        c.compact_every = 1;
+    })
+    .await;
+    let api = Origin::new(t.dir.path(), "api", API);
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[("api", &api)]).await;
+    t.org(&op, "globex", "pro", &[]).await;
+    let key = t.key(&op, "acme", &[("read", "on")]).await;
+    t.synced(&key, 1).await;
+
+    let hook = |html: &str| {
+        let url = between(html, "<code>http://localhost:7850", "</code>").to_owned();
+        let rest = html.split("shown once</p>").nth(1).unwrap();
+        (url, between(rest, "<code>", "</code>").to_owned())
+    };
+    let (github, secret) = hook(
+        &t.act(&op, "acme", "add-webhook", &[("host", "github")])
+            .await,
+    );
+    let (gitlab, token) = hook(
+        &t.act(&op, "acme", "add-webhook", &[("host", "gitlab")])
+            .await,
+    );
+    let (foreign, foreign_secret) = hook(
+        &t.act(&op, "globex", "add-webhook", &[("host", "github")])
+            .await,
+    );
+
+    api.push(&[("src/new.rs", "pub fn pushed_later() {}\n")]);
+    let body =
+        json!({"ref": "refs/heads/main", "after": "1", "repository": {"clone_url": api.url()}});
+    let body = body.to_string();
+    let send = |base: &str, path: &str, headers: &[(&str, &str)], body: &str| {
+        let mut request = t.http.post(format!("{base}{path}")).body(body.to_owned());
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        async move {
+            let r = request.send().await.unwrap();
+            (r.status(), r.text().await.unwrap())
+        }
+    };
+    let signature = format!("sha256={}", hmac_hex(&secret, &body));
+    let signed = [
+        ("x-github-event", "push"),
+        ("x-hub-signature-256", signature.as_str()),
+    ];
+    for _ in 0..5 {
+        let (status, answer) = send(&t.base, &github, &signed, &body).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert!(answer.contains("main/api"), "{answer}");
+    }
+    t.synced(&key, 2).await;
+    let (_, found) = t
+        .tool(&key, "get_symbol_source", json!({"symbol": "pushed_later"}))
+        .await;
+    assert!(found.contains("pub fn pushed_later"), "{found}");
+
+    // Wrong signature, changed body, no signature, unknown sender, other host's route.
+    let wrong = [
+        ("x-github-event", "push"),
+        ("x-hub-signature-256", "sha256=00"),
+    ];
+    let changed = body.replace("main", "main2");
+    let gitlab_route = github.replace("github", "gitlab");
+    for (path, headers, body) in [
+        (github.as_str(), &wrong[..], body.as_str()),
+        (&github, &signed[..], &changed),
+        (&github, &signed[..1], &body),
+        ("/webhooks/github?id=0", &signed[..], &body),
+        ("/webhooks/github", &signed[..], &body),
+        (&gitlab_route, &signed[..], &body),
+        (
+            &gitlab,
+            &[("x-gitlab-event", "Push Hook"), ("x-gitlab-token", "no")][..],
+            &body,
+        ),
+    ] {
+        let (status, _) = send(&t.base, path, headers, body).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path} {headers:?}");
+    }
+
+    // A valid sender of another organization cannot name this repository.
+    let signature = format!("sha256={}", hmac_hex(&foreign_secret, &body));
+    let headers = [
+        ("x-github-event", "push"),
+        ("x-hub-signature-256", signature.as_str()),
+    ];
+    let (status, answer) = send(&t.base, &foreign, &headers, &body).await;
+    assert_eq!(
+        (status, answer.contains("api")),
+        (StatusCode::ACCEPTED, false)
+    );
+
+    // GitLab, on another branch, then on the right one.
+    let headers = [
+        ("x-gitlab-event", "Push Hook"),
+        ("x-gitlab-token", token.as_str()),
+    ];
+    for (branch, queued) in [("dev", false), ("main", true)] {
+        let body = json!({"ref": format!("refs/heads/{branch}"), "after": "1", "project": {"git_http_url": api.url()}});
+        let (status, answer) = send(&t.base, &gitlab, &headers, &body.to_string()).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(answer.contains("main/api"), queued, "{answer}");
+    }
+    t.synced(&key, 3).await;
+
+    // A stop leaves nothing behind that a start does not find again.
+    t.restart().await;
+    let (_, found) = t
+        .tool(&key, "get_symbol_source", json!({"symbol": "pushed_later"}))
+        .await;
+    assert!(found.contains("pub fn pushed_later"), "{found}");
+    let ws = t.config.data_dir.join("orgs/acme/main");
+    assert!(ws.join(".rustiphy-workspace/links.redb").is_file());
+    assert!(ws.join("api/.rustiphy/index.redb").is_file());
+
+    // Accounts restored without the clones: one sync per repository repairs them.
+    let op = t.sign_in(OPERATOR).await;
+    let url = api.url();
+    let second = [
+        ("workspace", "main"),
+        ("repo", "copy"),
+        ("remote", url.as_str()),
+    ];
+    t.act(&op, "acme", "add-repo", &second).await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while t.status(&key).await.to_string().matches("\"ok\"").count() < 2 {
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    t.server.take().unwrap().stop().await;
+    std::fs::remove_dir_all(t.config.data_dir.join("orgs")).unwrap();
+    let server = Server::start(t.config.clone()).await.unwrap();
+    t.base = format!("http://{}", server.addr);
+    t.server = Some(server);
+    let r = t.rpc(&key, "/mcp", "tools/list", json!({})).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let op = t.sign_in(OPERATOR).await;
+    t.act(
+        &op,
+        "acme",
+        "sync",
+        &[("workspace", "main"), ("repo", "api")],
+    )
+    .await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let r = t.rpc(&key, "/mcp", "tools/list", json!({})).await;
+        if r.status() == StatusCode::OK {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{}", t.status(&key).await);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!t.status(&key).await.to_string().contains("failed"));
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hostile_repository_reads_nothing_outside_itself() {
+    let t = Test::start(|_| {}).await;
+    let vault = Origin::new(t.dir.path(), "vault", VAULT);
+    let evil = Origin::new(t.dir.path(), "evil", API);
+    // Links written straight in the index: Windows may not allow real ones.
+    for (link, to) in [
+        ("src/leak.rs", "../../vault/src/lib.rs"),
+        ("rustiphy.toml", "../vault/src/lib.rs"),
+        ("up", ".."),
+    ] {
+        let file = evil.0.join("target-of-link");
+        std::fs::write(&file, to).unwrap();
+        let blob = evil.git(&["hash-object", "-w", "target-of-link"]);
+        std::fs::remove_file(file).unwrap();
+        let entry = format!("120000,{blob},{link}");
+        evil.git(&["update-index", "--add", "--cacheinfo", &entry]);
+    }
+    evil.git(&["commit", "-q", "-m", "links"]);
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[("vault", &vault)]).await;
+    let owner = t.key(&op, "acme", &[("read", "on")]).await;
+    t.synced(&owner, 1).await;
+    let url = evil.url();
+    let fields = [
+        ("workspace", "main"),
+        ("repo", "evil"),
+        ("remote", url.as_str()),
+    ];
+    t.act(&op, "acme", "add-repo", &fields).await;
+    let scope = [("read", "on"), ("workspace", "main"), ("repos", "evil")];
+    let key = t.key(&op, "acme", &scope).await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let status = t.status(&key).await.to_string();
+        assert!(!status.contains("combination"), "{status}");
+        assert!(!status.contains("internal"), "{status}");
+        if status.contains("\"ok\"") || status.contains("\"failed\"") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{status}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    for file in ["evil:src/leak.rs", "evil:up/vault/src/lib.rs"] {
+        let r = t
+            .rpc(
+                &key,
+                "/mcp",
+                "tools/call",
+                json!({"name": "get_file_skeleton", "arguments": {"file": file}}),
+            )
+            .await;
+        let text = r.text().await.unwrap();
+        assert!(!text.contains("open_vault"), "{file}: {text}");
+    }
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quotas_and_plans_answer_with_clear_errors() {
+    let mut t = Test::start(|_| {}).await;
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "solo", "free", &[]).await;
+    t.org(&op, "acme", "pro", &[]).await;
+
+    let api = Origin::new(t.dir.path(), "api", API);
+    let url = api.url();
+    let add = |repo| {
+        [
+            ("workspace", "main"),
+            ("repo", repo),
+            ("remote", url.as_str()),
+        ]
+    };
+    t.act(&op, "solo", "add-repo", &add("one")).await;
+    let (status, html) = t
+        .submit(&op, "/admin/orgs/solo/add-repo", &add("two"))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(html.contains("1/1 repositories on the free plan"), "{html}");
+    let fields = [("name", "k"), ("read", "on")];
+    let (status, html) = t.submit(&op, "/admin/orgs/solo/create-key", &fields).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(html.contains("0/0 active API keys"), "{html}");
+    let sync = [("workspace", "main"), ("repo", "one")];
+    let (status, html) = t.submit(&op, "/admin/orgs/solo/sync", &sync).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(html.contains("free plan runs locally"), "{html}");
+
+    // The tenth key fits, the eleventh does not, and the page says so.
+    let mut last = String::new();
+    for _ in 0..10 {
+        last = t.key(&op, "acme", &[("read", "on")]).await;
+    }
+    let (status, _) = t.submit(&op, "/admin/orgs/acme/create-key", &fields).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(t.html(&op, "acme").await.contains("<b>10 / 10</b>"));
+
+    // A downgrade closes the hosted service for keys that still exist.
+    t.act(&op, "acme", "set-plan", &[("plan", "free")]).await;
+    let r = t.rpc(&last, "/mcp", "tools/list", json!({})).await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "plan_required");
+
+    // The private edition lifts everything.
+    t.config.edition = Edition::SelfHostedUnlimited;
+    t.restart().await;
+    let op = t.sign_in(OPERATOR).await;
+    t.act(&op, "solo", "add-repo", &add("two")).await;
+    let key = t.key(&op, "solo", &[("read", "on")]).await;
+    t.act(&op, "solo", "sync", &sync).await;
+    t.synced(&key, 1).await;
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_pages_need_a_session_a_role_and_a_csrf_token() {
+    let t = Test::start(|_| {}).await;
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[]).await;
+    t.org(&op, "globex", "pro", &[]).await;
+
+    let nobody = Session {
+        cookie: "rustiphy_session=0".to_owned(),
+        csrf: op.csrf.clone(),
+    };
+    for path in ["/admin", "/admin/orgs/acme"] {
+        let r = t.page(&nobody, path).await;
+        assert_eq!(r.headers()["location"], "/admin/login");
+    }
+    let (status, _) = t.submit(&nobody, "/admin/orgs", &[]).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let forged = Session {
+        cookie: op.cookie.clone(),
+        csrf: "0".to_owned(),
+    };
+    let ws = [("workspace", "forged")];
+    let (status, _) = t
+        .submit(&forged, "/admin/orgs/acme/add-workspace", &ws)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!t.html(&op, "acme").await.contains("forged"));
+
+    // A read key does not sign in; an admin key enters its organization only.
+    let read = t.key(&op, "acme", &[("read", "on")]).await;
+    let login = |token: String, site: &'static str| {
+        let request = t
+            .http
+            .post(format!("{}/admin/login", t.base))
+            .header("sec-fetch-site", site)
+            .form(&[("token", token)]);
+        async move { request.send().await.unwrap().status() }
+    };
+    assert_eq!(login(read, "same-origin").await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        login("x".to_owned(), "none").await,
+        StatusCode::UNAUTHORIZED
+    );
+    let cross = login(OPERATOR.to_owned(), "cross-site").await;
+    assert_eq!(cross, StatusCode::FORBIDDEN);
+    let admin = t.key(&op, "acme", &[("admin", "on")]).await;
+    let session = t.sign_in(&admin).await;
+    let r = t.page(&session, "/admin/orgs/globex").await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    for (path, fields) in [
+        ("/admin/orgs/globex/add-workspace", vec![("workspace", "x")]),
+        ("/admin/orgs/acme/set-plan", vec![("plan", "team")]),
+        ("/admin/orgs", vec![("name", "x")]),
+        (
+            "/admin/orgs/acme/set-member",
+            vec![("email", "me@acme.test"), ("role", "owner")],
+        ),
+    ] {
+        let (status, _) = t.submit(&session, path, &fields).await;
+        assert!(status.is_client_error(), "{path}: {status}");
+    }
+
+    // What users type is text, never markup.
+    let name = "<script>alert(1)</script>";
+    t.act(
+        &session,
+        "acme",
+        "create-key",
+        &[("name", name), ("read", "on")],
+    )
+    .await;
+    let page = t.page(&session, "/admin/orgs/acme").await;
+    let csp = page.headers()["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("default-src 'none'"));
+    let html = page.text().await.unwrap();
+    assert!(!html.contains("<script>") && html.contains("&lt;script&gt;"));
+
+    // Revoking the key ends the session it opened.
+    let id = admin.split('_').nth(1).unwrap();
+    t.act(&op, "acme", "revoke-key", &[("id", id)]).await;
+    let r = t.page(&session, "/admin/orgs/acme").await;
+    assert_eq!(r.headers()["location"], "/admin/login");
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn billing_events_are_signed_applied_once_and_suspend_cleanly() {
+    let t = Test::start(|c| {
+        c.billing = Some(BillingConfig {
+            provider: "mock".to_owned(),
+            webhook_secret_env: String::new(),
+            webhook_secret: Secret::new(BILLING.to_owned()),
+        });
+    })
+    .await;
+    let api = Origin::new(t.dir.path(), "api", API);
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[("api", &api)]).await;
+    let key = t.key(&op, "acme", &[("read", "on")]).await;
+    t.synced(&key, 1).await;
+    let send = |event: Value, secret: &'static str| {
+        let body = event.to_string();
+        let request = t
+            .http
+            .post(format!("{}/webhooks/billing/mock", t.base))
+            .header("x-mock-signature", hmac_hex(secret, &body))
+            .body(body);
+        async move {
+            let r = request.send().await.unwrap();
+            (r.status(), r.text().await.unwrap())
+        }
+    };
+    let team = json!({"id": "1", "org": "acme", "at": 10, "status": "active", "plan": "team"});
+    assert_eq!(
+        send(team.clone(), "wrong").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(t.html(&op, "acme").await.contains("/ 10</b>"));
+    assert!(send(team.clone(), BILLING).await.1.contains("applied"));
+    assert!(send(team, BILLING).await.1.contains("duplicate"));
+    assert!(t.html(&op, "acme").await.contains("/ 100</b>"));
+
+    let failed = json!({"id": "2", "org": "acme", "at": 20, "status": "payment_failed"});
+    send(failed, BILLING).await;
+    let r = t.rpc(&key, "/mcp", "tools/list", json!({})).await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "suspended");
+
+    // Paying again finds everything as it was.
+    let paid = json!({"id": "3", "org": "acme", "at": 30, "status": "active", "plan": "pro"});
+    send(paid, BILLING).await;
+    let (refused, _) = t
+        .tool(&key, "get_symbol_source", json!({"symbol": "apply_fee"}))
+        .await;
+    assert!(!refused);
+    let r = t.http.post(format!("{}/webhooks/billing/paddle", t.base));
+    assert_eq!(r.send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    t.stop().await;
+}
+
+/// What the browser was sent to the identity provider with.
+type Asked = Arc<Mutex<HashMap<String, String>>>;
+
+/// An identity provider that vouches for `email`.
+async fn identity_provider(email: &'static str) -> (String, Asked) {
+    async fn token(
+        State((issuer, email, asked)): State<(String, &'static str, Asked)>,
+        headers: HeaderMap,
+        Form(form): Form<HashMap<String, String>>,
+    ) -> Result<Json<Value>, axum::http::StatusCode> {
+        let asked = asked.lock().unwrap();
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&form["code_verifier"]));
+        let basic = format!("Basic {}", STANDARD.encode("rustiphy:client-secret"));
+        let valid = form["code"] == "good"
+            && asked["code_challenge"] == challenge
+            && asked["code_challenge_method"] == "S256"
+            && asked["redirect_uri"] == form["redirect_uri"]
+            && headers["authorization"] == basic.as_str();
+        if !valid {
+            return Err(axum::http::StatusCode::BAD_REQUEST);
+        }
+        let claims = json!({
+            "iss": issuer, "aud": "rustiphy", "exp": 4_000_000_000u64,
+            "nonce": asked["nonce"], "email": email, "email_verified": true,
+        });
+        let token = format!("e30.{}.sig", URL_SAFE_NO_PAD.encode(claims.to_string()));
+        Ok(Json(json!({"id_token": token, "access_token": "a"})))
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let issuer = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Asked::default();
+    let discovery = json!({
+        "issuer": issuer,
+        "authorization_endpoint": format!("{issuer}/authorize"),
+        "token_endpoint": format!("{issuer}/token"),
+    });
+    let router = Router::new()
+        .route(
+            "/.well-known/openid-configuration",
+            get(move || async move { Json(discovery) }),
+        )
+        .route("/token", post(token))
+        .with_state((issuer.clone(), email, asked.clone()));
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    (issuer, asked)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sso_signs_in_verified_emails_of_a_mapped_domain() {
+    for (email, accepted) in [("ada@acme.test", true), ("eve@evil.test", false)] {
+        let (issuer, asked) = identity_provider(email).await;
+        let t = Test::start(|c| {
+            c.oidc = Some(OidcConfig {
+                issuer,
+                client_id: "rustiphy".to_owned(),
+                client_secret_env: String::new(),
+                client_secret: Secret::new("client-secret".to_owned()),
+                domains: vec![DomainRule {
+                    domain: "acme.test".to_owned(),
+                    org: "acme".to_owned(),
+                    role: Role::Developer,
+                }],
+            });
+        })
+        .await;
+        let op = t.sign_in(OPERATOR).await;
+        t.org(&op, "acme", "pro", &[]).await;
+
+        let begin = || async {
+            let r = t.http.get(format!("{}/auth/oidc/login", t.base));
+            let r = r.send().await.unwrap();
+            let to = Url::parse(r.headers()["location"].to_str().unwrap()).unwrap();
+            *asked.lock().unwrap() = to.query_pairs().into_owned().collect();
+            let cookie = r.headers()["set-cookie"].to_str().unwrap();
+            cookie.split(';').next().unwrap().to_owned()
+        };
+        let back = |state: String, code: &'static str, cookie: String| {
+            let request = t
+                .http
+                .get(format!(
+                    "{}/auth/oidc/callback?state={state}&code={code}",
+                    t.base
+                ))
+                .header("cookie", cookie);
+            async move { request.send().await.unwrap() }
+        };
+        let cookie = begin().await;
+        let state = asked.lock().unwrap()["state"].clone();
+        // Another browser, then a wrong code; each spends or refuses the attempt.
+        let r = back(state.clone(), "good", "rustiphy_sso=0".to_owned()).await;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        let r = back(state.clone(), "bad", cookie.clone()).await;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        let r = back(state, "good", cookie).await;
+        assert_eq!(
+            r.status(),
+            StatusCode::UNAUTHORIZED,
+            "an attempt serves once"
+        );
+
+        let cookie = begin().await;
+        let state = asked.lock().unwrap()["state"].clone();
+        let r = back(state, "good", cookie).await;
+        if !accepted {
+            assert_eq!(r.status(), StatusCode::FORBIDDEN);
+            assert!(!t.html(&op, "acme").await.contains(email));
+            t.stop().await;
+            continue;
+        }
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let session = t.session(&r).await;
+        let html = t.html(&session, "acme").await;
+        assert!(html.contains(email) && !html.contains("Create key"));
+        // A developer manages nothing, and is out as soon as they are removed.
+        let ws = [("workspace", "x")];
+        let (status, _) = t
+            .submit(&session, "/admin/orgs/acme/add-workspace", &ws)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        t.act(&op, "acme", "remove-member", &[("email", email)])
+            .await;
+        let r = t.page(&session, "/admin/orgs/acme").await;
+        assert_eq!(r.headers()["location"], "/admin/login");
+        t.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sizes_and_rates_are_limited_but_probes_are_not() {
+    let t = Test::start(|c| {
+        c.max_mcp_request_bytes = 2000;
+        c.max_mcp_response_bytes = 200;
+        c.requests_per_minute_per_key = 8;
+        c.auth_failures_per_minute_per_ip = 3;
+    })
+    .await;
+    let api = Origin::new(t.dir.path(), "api", API);
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[("api", &api)]).await;
+    let watcher = t.key(&op, "acme", &[("read", "on")]).await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !t.html(&op, "acme").await.contains("class=\"ok\"") {
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (refused, text) = t
+        .tool(
+            &watcher,
+            "get_file_skeleton",
+            json!({"file": "api:src/lib.rs"}),
+        )
+        .await;
+    assert!(refused && text.contains("larger than"), "{text}");
+    let big = json!({"name": "search_symbols", "arguments": {"query": "x".repeat(3000)}});
+    let r = t.rpc(&watcher, "/mcp", "tools/call", big).await;
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    let mut limited = None;
+    for _ in 0..10 {
+        let r = t.rpc(&watcher, "/mcp", "tools/list", json!({})).await;
+        if r.status() == StatusCode::TOO_MANY_REQUESTS {
+            limited = Some(r.headers()["retry-after"].to_str().unwrap().to_owned());
+            break;
+        }
+    }
+    assert!(limited.unwrap().parse::<u64>().unwrap() > 0);
+    // Guessing is slowed down apart from normal use.
+    let mut last = StatusCode::OK;
+    for _ in 0..5 {
+        last = t.rpc("rsk_0_0", "/mcp", "x", json!({})).await.status();
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+    for probe in ["/healthz", "/readyz"] {
+        let r = t.http.get(format!("{}{probe}", t.base)).send().await;
+        assert_eq!(r.unwrap().status(), StatusCode::OK);
+    }
+    t.stop().await;
+}
