@@ -16,7 +16,7 @@ const DEBOUNCE: Duration = Duration::from_millis(100);
 
 pub async fn run(path: &Path) -> Result<()> {
     let root = repo_root(path)?;
-    let store = open_writable(&root)?;
+    let mut store = open_writable(&root)?;
 
     let started = Instant::now();
     let mut graph = match store.load_graph()? {

@@ -13,6 +13,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use petgraph::stable_graph::{EdgeIndex, NodeIndex, StableDiGraph};
+use rayon::prelude::*;
 
 use crate::error::CoreError;
 use crate::extract::{FileFacts, RawRef, RefSource, extract, hash};
@@ -188,9 +189,11 @@ pub struct CodeGraph {
     names: HashMap<String, Vec<NodeIndex>>,
     /// `Function` nodes directly under a file or module.
     free: HashSet<NodeIndex>,
+    /// Language per node index, for resolution without re-parsing paths.
+    langs: Vec<Lang>,
     pub(crate) files: BTreeMap<String, FileState>,
     /// Name -> files whose refs mention it as target, hint or impl type.
-    referrers: HashMap<String, BTreeSet<String>>,
+    referrers: HashMap<String, HashSet<String>>,
     /// Exposed name -> Rust files re-exporting something under it. Other
     /// languages name the module they import from, so they need no index.
     exporters: HashMap<String, BTreeSet<String>>,
@@ -263,13 +266,37 @@ impl CodeGraph {
     }
 
     fn assemble(files: impl IntoIterator<Item = FileFacts>) -> Self {
-        let mut g = Self::default();
+        let files: Vec<FileFacts> = files.into_iter().collect();
+        let node_count: usize = files.iter().map(|f| f.nodes.len()).sum();
+        let ref_count: usize = files.iter().map(|f| f.refs.len()).sum();
+        let mut g = Self {
+            graph: StableDiGraph::with_capacity(node_count, ref_count),
+            names: HashMap::with_capacity(node_count),
+            free: HashSet::with_capacity(node_count / 4),
+            langs: Vec::with_capacity(node_count),
+            referrers: HashMap::with_capacity(ref_count.min(node_count)),
+            ..Self::default()
+        };
         for f in files {
             g.register(f);
         }
         let paths: Vec<String> = g.files.keys().cloned().collect();
-        for p in paths {
-            let set = g.produce(&p);
+        let resolved: Vec<(String, BTreeSet<EdgeKey>)> = {
+            let graph = &g;
+            paths
+                .into_par_iter()
+                .map_init(HashMap::new, |name_index, p| {
+                    let set = Resolver {
+                        g: graph,
+                        name_index,
+                    }
+                    .file(&p);
+                    (p, set)
+                })
+                .collect()
+        };
+        g.edges.reserve(resolved.iter().map(|(_, s)| s.len()).sum());
+        for (p, set) in resolved {
             for &e in &set {
                 g.inc(e);
             }
@@ -390,12 +417,21 @@ impl CodeGraph {
         self.files.get_mut(path).expect("file is registered")
     }
 
-    fn insert(&mut self, node: Node) -> NodeIndex {
+    fn insert(&mut self, node: Node, lang: Lang) -> NodeIndex {
         let (id, name) = (node.id.clone(), node.name.clone());
         let ix = self.graph.add_node(node);
+        if ix.index() < self.langs.len() {
+            self.langs[ix.index()] = lang;
+        } else {
+            self.langs.resize(ix.index() + 1, lang);
+        }
         self.ids.insert(id, ix);
         self.names.entry(name).or_default().push(ix);
         ix
+    }
+
+    fn lang_of(&self, ix: NodeIndex) -> Lang {
+        self.langs[ix.index()]
     }
 
     fn remove_node(&mut self, ix: NodeIndex) -> Option<Node> {
@@ -413,13 +449,14 @@ impl CodeGraph {
     }
 
     fn register(&mut self, f: FileFacts) {
+        let lang = f.lang;
         let free = free_flags(&f);
         let nodes = f
             .nodes
             .into_iter()
             .zip(free)
             .map(|(n, is_free)| {
-                let ix = self.insert(n);
+                let ix = self.insert(n, lang);
                 if is_free {
                     self.free.insert(ix);
                 }
@@ -443,11 +480,22 @@ impl CodeGraph {
     }
 
     fn add_referrers(&mut self, path: &str, refs: &[RawRef]) {
+        let mut seen = HashSet::new();
         for name in refs.iter().flat_map(ref_names) {
-            self.referrers
-                .entry(name.to_owned())
-                .or_default()
-                .insert(path.to_owned());
+            if !seen.insert(name) {
+                continue;
+            }
+            match self.referrers.get_mut(name) {
+                Some(set) => {
+                    if !set.contains(path) {
+                        set.insert(path.to_owned());
+                    }
+                }
+                None => {
+                    self.referrers
+                        .insert(name.to_owned(), HashSet::from([path.to_owned()]));
+                }
+            }
         }
     }
 
@@ -464,10 +512,17 @@ impl CodeGraph {
 
     fn add_exporters(&mut self, path: &str, lang: Lang, exports: &[Export]) {
         for e in exports.iter().filter(|_| lang == Lang::Rust) {
-            self.exporters
-                .entry(e.name.clone())
-                .or_default()
-                .insert(path.to_owned());
+            match self.exporters.get_mut(&e.name) {
+                Some(set) => {
+                    if !set.contains(path) {
+                        set.insert(path.to_owned());
+                    }
+                }
+                None => {
+                    self.exporters
+                        .insert(e.name.clone(), BTreeSet::from([path.to_owned()]));
+                }
+            }
         }
     }
 
@@ -650,6 +705,7 @@ impl CodeGraph {
         }
         match new {
             Some(f) => {
+                let lang = f.lang;
                 let mut nodes = Vec::with_capacity(f.nodes.len());
                 for (n, is_free) in f.nodes.into_iter().zip(new_free) {
                     let ix = match kept.get(&n.id) {
@@ -667,7 +723,7 @@ impl CodeGraph {
                         None => {
                             st.nodes_added += 1;
                             st.delta.nodes.insert(n.id.clone());
-                            self.insert(n)
+                            self.insert(n, lang)
                         }
                     };
                     if is_free {
@@ -930,7 +986,7 @@ impl<'g> Resolver<'g, '_> {
         let accept = |k| r.kind.accepts(k);
         // An import says where to look; a bare call must not pick among namesakes.
         let import = r.kind == EdgeKind::Imports;
-        let named = |&i: &NodeIndex| accept(g.graph[i].kind) && is_rust(&g.graph[i]);
+        let named = |&i: &NodeIndex| accept(g.graph[i].kind) && g.lang_of(i) == Lang::Rust;
         if ctx.local.contains_key(r.target.as_str())
             || !import && g.by_name(&r.target).iter().any(named)
         {
@@ -957,8 +1013,7 @@ impl<'g> Resolver<'g, '_> {
                 let n = &g.graph[i];
                 n.kind == NodeKind::File
                     && is_module(&n.path, module)
-                    && Lang::from_path(Path::new(&n.path))
-                        .is_some_and(|l| lang.shares_symbols_with(l))
+                    && g.lang_of(i).shares_symbols_with(lang)
             })
             .collect()
     }
@@ -1073,7 +1128,7 @@ impl<'g> Resolver<'g, '_> {
                             kind.accepts(n.kind)
                                 && n.kind != NodeKind::Method
                                 && !itself
-                                && is_rust(n)
+                                && g.lang_of(i) == Lang::Rust
                         })
                         .collect();
                     // Without a hint every wildcard is already visited here.
@@ -1120,8 +1175,7 @@ impl<'g> Resolver<'g, '_> {
             accept(n.kind)
                 && !(guessed && n.kind == NodeKind::Function)
                 && !(bare && n.kind == NodeKind::Method)
-                && Lang::from_path(Path::new(&n.path))
-                    .is_some_and(|l| ctx.lang.shares_symbols_with(l))
+                && g.lang_of(*i).shares_symbols_with(ctx.lang)
         };
         let local: Vec<NodeIndex> = ctx
             .local
@@ -1217,10 +1271,6 @@ impl<'g> Resolver<'g, '_> {
 fn unique(mut pool: impl Iterator<Item = NodeIndex>) -> Option<NodeIndex> {
     let first = pool.next()?;
     pool.next().is_none().then_some(first)
-}
-
-fn is_rust(n: &Node) -> bool {
-    Lang::from_path(Path::new(&n.path)) == Some(Lang::Rust)
 }
 
 /// Cargo turns the dashes of a crate directory into underscores.

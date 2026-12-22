@@ -118,7 +118,7 @@ fn test_incremental_update_equivalence() {
 
     let mut g = cold(root);
     let db = GraphStore::default_path(root);
-    let store = GraphStore::open_or_create(&db).unwrap();
+    let mut store = GraphStore::open_or_create(&db).unwrap();
     store.save_full_graph(&g, root).unwrap();
     assert!(has_edge(&g, "src/lib.rs#entry", "src/util.rs#old"));
     assert!(has_edge(&g, "app.py#run", "models.py#Repo.store"));
@@ -299,7 +299,7 @@ fn test_stamps_survive_the_store() {
     let root = dir.path();
     write(root, "a.rs", "pub fn one() {}");
     age(&root.join("a.rs"), 3600);
-    let store = GraphStore::open_or_create(&dir.path().join("idx.redb")).unwrap();
+    let mut store = GraphStore::open_or_create(&dir.path().join("idx.redb")).unwrap();
     let mut g = cold(root);
     g.update_file(root, "a.rs").unwrap();
     store.save_full_graph(&g, root).unwrap();
@@ -308,6 +308,33 @@ fn test_stamps_survive_the_store() {
     write(root, "a.rs", "pub fn two() {}");
     age(&root.join("a.rs"), 3600);
     assert!(loaded.update_file(root, "a.rs").unwrap().is_unchanged());
+}
+
+#[test]
+fn matches_disk_detects_any_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "a.rs", "pub fn one() {}");
+    age(&root.join("a.rs"), 3600);
+    let mut store = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
+    let g = cold(root);
+    store.save_full_graph(&g, root).unwrap();
+    assert_eq!(store.matches_disk(root).unwrap(), Some(true));
+
+    // A modified file, a removed file and an added file all invalidate the shortcut.
+    write(root, "a.rs", "pub fn two() {}");
+    age(&root.join("a.rs"), 1800);
+    assert_eq!(store.matches_disk(root).unwrap(), Some(false));
+    let mut current = g;
+    reconcile(&mut current, Some(&store), root).unwrap();
+    assert_eq!(store.matches_disk(root).unwrap(), Some(true));
+
+    write(root, "b.rs", "pub fn b() {}");
+    age(&root.join("b.rs"), 3600);
+    assert_eq!(store.matches_disk(root).unwrap(), Some(false));
+    fs::remove_file(root.join("b.rs")).unwrap();
+    fs::remove_file(root.join("a.rs")).unwrap();
+    assert_eq!(store.matches_disk(root).unwrap(), Some(false));
 }
 
 #[test]
@@ -336,7 +363,7 @@ fn indexed(root: &Path) -> (CodeGraph, GraphStore) {
     write(root, "b.rs", "pub fn b() { c(); }");
     write(root, "c.rs", "pub fn c() {}");
     let g = cold(root);
-    let store = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
+    let mut store = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
     store.save_full_graph(&g, root).unwrap();
     (g, store)
 }
@@ -525,7 +552,7 @@ fn second_handle_reads_and_follows_the_writer() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (mut g, writer) = indexed(root);
-    let reader = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
+    let mut reader = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
     assert!(writer.is_writable() && !reader.is_writable());
     assert_eq!(
         snapshot(&reader.load_graph().unwrap().unwrap()),

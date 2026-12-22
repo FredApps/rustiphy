@@ -133,7 +133,7 @@ fn write_repo(root: &Path, n: usize) {
 
 fn index(root: &Path) -> (CodeGraph, GraphStore) {
     let g = CodeGraph::build(&scan(root).unwrap().files);
-    let store = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
+    let mut store = GraphStore::open_or_create(&GraphStore::default_path(root)).unwrap();
     store.save_full_graph(&g, root).unwrap();
     (g, store)
 }

@@ -45,11 +45,18 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
     let started = Instant::now();
     let db = GraphStore::default_path(&root);
     // Summaries must be stored; a plain refresh is the owner's job when there is one.
-    let store = if semantic {
+    let mut store = if semantic {
         open_writable(&root)?
     } else {
         GraphStore::open_or_create(&db).with_context(|| format!("cannot open {}", db.display()))?
     };
+    if !semantic && store.is_writable() && store.matches_disk(&root)? == Some(true) {
+        println!(
+            "[build] index up to date (0 files changed) in {:.1} ms",
+            ms(started)
+        );
+        return Ok(());
+    }
     let mut g = match store.load_graph()? {
         Some(mut g) => {
             let report = reconcile(&mut g, Some(&store), &root)?;

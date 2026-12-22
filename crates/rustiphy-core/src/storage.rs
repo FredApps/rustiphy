@@ -11,8 +11,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rayon::prelude::*;
 use redb::{
-    Builder, ConcurrencyMode, Database, DatabaseError, ReadOnlyDatabase, ReadTransaction,
-    ReadableDatabase, ReadableTable, StorageError, TableDefinition, TableError, WriteTransaction,
+    Builder, CompactionMode, ConcurrencyMode, Database, DatabaseError, ReadOnlyDatabase,
+    ReadTransaction, ReadableDatabase, ReadableTable, StorageError, TableDefinition, TableError,
+    WriteTransaction,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -165,8 +166,10 @@ impl GraphStore {
         }
     }
 
-    /// Replaces the whole index in one durable transaction.
-    pub fn save_full_graph(&self, g: &CodeGraph, root: &Path) -> Result<(), CoreError> {
+    /// Replaces the whole index in one durable transaction, then compacts the
+    /// file: rewriting every table copies live pages, which would otherwise
+    /// leave the file near twice its live size.
+    pub fn save_full_graph(&mut self, g: &CodeGraph, root: &Path) -> Result<(), CoreError> {
         let txn = self.write()?;
         for table in [FILES, NODES] {
             txn.delete_table(table)?;
@@ -193,7 +196,16 @@ impl GraphStore {
             }
         }
         txn.commit()?;
+        self.compact()?;
         Ok(())
+    }
+
+    /// Shrinks the file by reclaiming free pages. No-op for a read-only handle.
+    pub fn compact(&mut self) -> Result<bool, CoreError> {
+        match &mut self.db {
+            Handle::Writer(db) => Ok(db.compact(CompactionMode::Balanced)?),
+            Handle::Reader(_) => Ok(false),
+        }
     }
 
     /// Persists only what an incremental update touched.
@@ -271,6 +283,58 @@ impl GraphStore {
         Ok(())
     }
 
+    /// Whether the stored index describes exactly the files on disk, with the
+    /// same stamps, so a rebuild would change nothing. `None` when no complete
+    /// index of the current schema exists.
+    pub fn matches_disk(&self, root: &Path) -> Result<Option<bool>, CoreError> {
+        let txn = self.read()?;
+        let meta = txn.open_table(META)?;
+        if meta
+            .get("schema_version")?
+            .is_none_or(|v| v.value() != SCHEMA_VERSION)
+        {
+            return Ok(None);
+        }
+        let mut raw_files = Vec::new();
+        for entry in txn.open_table(FILES)?.iter()? {
+            let (path, value) = entry?;
+            raw_files.push((path.value().to_owned(), value.value().to_vec()));
+        }
+        let Some(stored) = raw_files
+            .into_par_iter()
+            .map(|(path, raw)| decode::<FileRecord>(&raw).ok().map(|r| (path, r.stamp)))
+            .collect::<Option<HashMap<String, Option<Stamp>>>>()
+        else {
+            return Ok(None);
+        };
+        let (files, _) = crate::scan::source_files(root)?;
+        // Files the build skipped (too large, minified) are legitimately absent
+        // from the index; anything else on disk that the index lacks is a change.
+        let (accounted, all_ok) = files
+            .par_iter()
+            .map(|f| match stored.get(&f.rel) {
+                Some(Some(stamp)) => {
+                    let same =
+                        fs::metadata(&f.abs).ok().as_ref().and_then(Stamp::of) == Some(*stamp);
+                    (1usize, same)
+                }
+                Some(None) => (1, false),
+                None => {
+                    let skipped = fs::metadata(&f.abs)
+                        .is_ok_and(|m| m.len() > crate::scan::MAX_FILE_BYTES)
+                        || (f.lang == Lang::JavaScript
+                            && matches!(
+                                crate::scan::read_source(&f.abs),
+                                Err(CoreError::Minified { .. })
+                            ));
+                    (0, skipped)
+                }
+            })
+            .fold(|| (0usize, true), |(n, ok), (p, k)| (n + p, ok && k))
+            .reduce(|| (0usize, true), |(n1, o1), (n2, o2)| (n1 + n2, o1 && o2));
+        Ok(Some(all_ok && accounted == stored.len()))
+    }
+
     /// Rebuilds the in-memory graph without parsing (refs are re-resolved).
     /// `None` when no complete index of the current schema exists.
     pub fn load_graph(&self) -> Result<Option<CodeGraph>, CoreError> {
@@ -294,7 +358,7 @@ impl GraphStore {
             raw_nodes.push((id.value().to_owned(), value.value().to_vec()));
         }
         // A record that no longer decodes means the index is unusable, not that the run failed.
-        let Some(mut node_data) = raw_nodes
+        let Some(node_data) = raw_nodes
             .into_par_iter()
             .map(|(id, raw)| decode::<NodeData>(&raw).ok().map(|d| (id, d)))
             .collect::<Option<HashMap<String, NodeData>>>()
@@ -308,37 +372,42 @@ impl GraphStore {
         else {
             return Ok(None);
         };
-        let mut parts = Vec::with_capacity(records.len());
-        let mut communities = HashMap::new();
-        for (path, rec) in records {
-            let mut file_nodes = Vec::with_capacity(rec.symbol_ids.len());
-            for id in &rec.symbol_ids {
-                let Some(d) = node_data.remove(id) else {
-                    return Ok(None);
-                };
-                communities.insert(id.clone(), d.community_id);
-                file_nodes.push(Node {
-                    id: id.clone(),
-                    kind: d.kind,
-                    name: d.name,
-                    qualified_name: d.qualified_name,
-                    path: path.clone(),
-                    start_line: d.start_line,
-                    end_line: d.end_line,
-                    signature: d.signature,
-                    hash: blake3::Hash::from_bytes(d.hash).to_hex().to_string(),
-                });
-            }
-            parts.push(FileFacts {
-                path,
-                lang: rec.lang,
-                nodes: file_nodes,
-                contains: rec.contains,
-                refs: rec.unresolved_refs,
-                exports: rec.exports,
-                stamp: rec.stamp,
-            });
-        }
+        let communities: HashMap<String, u32> = node_data
+            .par_iter()
+            .map(|(id, d)| (id.clone(), d.community_id))
+            .collect();
+        let Some(parts): Option<Vec<FileFacts>> = records
+            .into_par_iter()
+            .map(|(path, rec)| {
+                let mut file_nodes = Vec::with_capacity(rec.symbol_ids.len());
+                for id in &rec.symbol_ids {
+                    let d = node_data.get(id)?;
+                    file_nodes.push(Node {
+                        id: id.clone(),
+                        kind: d.kind,
+                        name: d.name.clone(),
+                        qualified_name: d.qualified_name.clone(),
+                        path: path.clone(),
+                        start_line: d.start_line,
+                        end_line: d.end_line,
+                        signature: d.signature.clone(),
+                        hash: blake3::Hash::from_bytes(d.hash).to_hex().to_string(),
+                    });
+                }
+                Some(FileFacts {
+                    path,
+                    lang: rec.lang,
+                    nodes: file_nodes,
+                    contains: rec.contains,
+                    refs: rec.unresolved_refs,
+                    exports: rec.exports,
+                    stamp: rec.stamp,
+                })
+            })
+            .collect()
+        else {
+            return Ok(None);
+        };
         Ok(Some(CodeGraph::restore(parts, &communities)))
     }
 }
@@ -446,7 +515,7 @@ mod tests {
         ]
         .map(Option::unwrap);
         let g = CodeGraph::build(&facts);
-        let store = GraphStore::open_or_create(&dir.path().join("index.redb")).unwrap();
+        let mut store = GraphStore::open_or_create(&dir.path().join("index.redb")).unwrap();
         store.save_full_graph(&g, dir.path()).unwrap();
         let loaded = store.load_graph().unwrap().expect("current schema loads");
         assert_eq!(dump(&loaded), dump(&g));
@@ -465,7 +534,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let facts = crate::extract::extract("a.rs", Lang::Rust, "pub fn a() {}").unwrap();
         let g = CodeGraph::build(&[facts]);
-        let store = GraphStore::open_or_create(&dir.path().join("index.redb")).unwrap();
+        let mut store = GraphStore::open_or_create(&dir.path().join("index.redb")).unwrap();
         store.save_full_graph(&g, dir.path()).unwrap();
         let txn = store.write().unwrap();
         txn.open_table(FILES)
@@ -474,6 +543,41 @@ mod tests {
             .unwrap();
         txn.commit().unwrap();
         assert!(store.load_graph().unwrap().is_none());
+    }
+
+    #[test]
+    fn full_rewrite_compacts_back_to_live_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let facts: Vec<_> = (0..120)
+            .map(|i| {
+                let src: String = (0..12)
+                    .map(|j| {
+                        format!(
+                            "pub fn f{i}_{j}() -> usize {{ let v = vec![1, 2, 3]; v.len() + {j} }}\n"
+                        )
+                    })
+                    .collect();
+                crate::extract::extract(&format!("src/m{i}.rs"), Lang::Rust, &src).unwrap()
+            })
+            .collect();
+        let g = CodeGraph::build(&facts);
+
+        let fresh_path = dir.path().join("fresh.redb");
+        let mut fresh = GraphStore::open_or_create(&fresh_path).unwrap();
+        fresh.save_full_graph(&g, dir.path()).unwrap();
+        let fresh_size = fs::metadata(&fresh_path).unwrap().len();
+
+        let rewrite_path = dir.path().join("rewrite.redb");
+        let mut store = GraphStore::open_or_create(&rewrite_path).unwrap();
+        store.save_full_graph(&g, dir.path()).unwrap();
+        store.save_full_graph(&g, dir.path()).unwrap();
+        let rewrite_size = fs::metadata(&rewrite_path).unwrap().len();
+        assert!(
+            rewrite_size < fresh_size + fresh_size / 2,
+            "rewrite {rewrite_size} vs fresh {fresh_size}"
+        );
+        let loaded = store.load_graph().unwrap().expect("index still loads");
+        assert_eq!(dump(&loaded), dump(&g));
     }
 
     #[test]

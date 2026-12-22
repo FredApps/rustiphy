@@ -40,7 +40,7 @@ pub fn load(root: &Path) -> Result<(CodeGraph, Option<GraphStore>)> {
     let db = GraphStore::default_path(root);
     if db.is_file() {
         match GraphStore::open_or_create(&db) {
-            Ok(store) => {
+            Ok(mut store) => {
                 if let Some(mut g) = store.load_graph()? {
                     for e in reconcile(&mut g, Some(&store), root)?.errors {
                         eprintln!("[rustiphy] skipped: {e}");
