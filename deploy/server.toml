@@ -20,6 +20,13 @@ requests_per_minute_per_key = 120
 requests_per_minute_per_ip = 300
 auth_failures_per_minute_per_ip = 10
 
+# Limits of each git command and of what one repository may take on disk:
+# history, files and index. A sync that passes them fails with a clear error,
+# deletes what it downloaded and keeps the previous version in service.
+git_timeout_secs = 600
+git_clone_depth = 1
+max_repo_mb = 1024
+
 sync_debounce_ms = 2000
 parallel_syncs = 2
 compact_every = 20

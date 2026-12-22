@@ -2,7 +2,7 @@
 //! untrusted: no shell, no hooks, no symbolic links, no redirects, and an
 //! environment holding nothing but what git needs.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -39,6 +39,11 @@ const SAFE_CONFIG: &[&str] = &[
     "http.followRedirects=false",
     "gc.autoDetach=false",
 ];
+
+/// How often the size of a folder is checked while git writes to it.
+const SIZE_CHECK: Duration = Duration::from_millis(500);
+/// What a file or folder takes on disk at least, so that many tiny ones count.
+const BLOCK: u64 = 4096;
 
 fn host_of(url: &Url) -> String {
     let host = url.host_str().unwrap_or_default().to_lowercase();
@@ -115,33 +120,164 @@ pub async fn fetch(
     let remote = check_remote(config, remote).map_err(|e| e.to_string())?;
     check_branch(branch).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    if dir.join(".git").is_dir() {
-        for lock in LOCKS {
-            let _ = std::fs::remove_file(dir.join(".git").join(lock));
-        }
-    } else {
+    let first = !dir.join(".git").is_dir();
+    if first {
         git(config, dir, &["init", "--quiet"], None).await?;
+    } else {
+        unlock(dir);
     }
     let refspec = format!("+refs/heads/{branch}:{REF}");
+    let depth = format!("--depth={}", config.git_clone_depth);
     let args = [
         "fetch",
         "--quiet",
-        "--depth=1",
+        &depth,
         "--no-tags",
         "--no-recurse-submodules",
         "--",
         &remote,
         &refspec,
     ];
-    git(config, dir, &args, credential(config, org, &remote)).await?;
+    let secret = credential(config, org, &remote);
+    let mut fits = bounded(config, dir, &args, secret.clone()).await;
+    if fits == Ok(false) && !first {
+        // Commits of earlier syncs may be what fills the folder.
+        prune(config, dir).await;
+        fits = bounded(config, dir, &args, secret).await;
+    }
+    if fits != Ok(true) {
+        if first {
+            remove(dir).await;
+        } else {
+            discard(config, dir).await;
+        }
+        fits?;
+        return Err(too_big(config));
+    }
     let commit = git(config, dir, &["rev-parse", "--verify", REF], None).await?;
     Ok(commit.trim().to_owned())
 }
 
-/// Puts the files of the last fetched commit in place.
+/// Puts the files of the last fetched commit in place, or leaves the previous ones.
 pub async fn checkout(config: &Config, dir: &Path) -> Result<(), String> {
+    let head = ["rev-parse", "--quiet", "--verify", "HEAD"];
+    let previous = git(config, dir, &head, None).await.ok();
     let args = ["checkout", "--quiet", "--force", "--detach", REF];
-    git(config, dir, &args, None).await.map(drop)
+    let fits = bounded(config, dir, &args, None).await;
+    if fits == Ok(true) {
+        return Ok(());
+    }
+    match previous {
+        Some(commit) => {
+            unlock(dir);
+            let args = ["checkout", "--quiet", "--force", "--detach", commit.trim()];
+            let _ = git(config, dir, &args, None).await;
+            // A stopped checkout leaves files the previous commit does not have.
+            let args = ["clean", "--quiet", "-ffdx", "-e", "/.rustiphy"];
+            let _ = git(config, dir, &args, None).await;
+            discard(config, dir).await;
+        }
+        None => remove(dir).await,
+    }
+    fits?;
+    Err(too_big(config))
+}
+
+fn too_big(config: &Config) -> String {
+    format!(
+        "the repository takes more than {} MB, the limit of this server",
+        config.max_repo_mb
+    )
+}
+
+fn unlock(dir: &Path) {
+    for lock in LOCKS {
+        let _ = std::fs::remove_file(dir.join(".git").join(lock));
+    }
+}
+
+/// Forgets a commit that cannot be used, and what was downloaded of it.
+async fn discard(config: &Config, dir: &Path) {
+    unlock(dir);
+    let _ = git(config, dir, &["update-ref", "-d", REF], None).await;
+    prune(config, dir).await;
+}
+
+/// Deletes the history no longer in use. Best effort: the next sync tries again.
+async fn prune(config: &Config, dir: &Path) {
+    unlock(dir);
+    let expire = ["reflog", "expire", "--expire=now", "--all"];
+    let _ = git(config, dir, &expire, None).await;
+    let _ = git(config, dir, &["gc", "--quiet", "--prune=now"], None).await;
+}
+
+/// Deletes a clone that failed. Windows refuses while a stopped git still
+/// holds a file, hence the few attempts.
+async fn remove(dir: &Path) {
+    for _ in 0..10 {
+        match tokio::fs::remove_dir_all(dir).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            _ => return,
+        }
+    }
+    crate::log(
+        "error",
+        serde_json::json!({ "cause": format!("cannot delete the failed clone {}", dir.display()) }),
+    );
+}
+
+/// Runs git while the folder stays under the size limit; false once it does not.
+async fn bounded(
+    config: &Config,
+    dir: &Path,
+    args: &[&str],
+    credential: Option<(String, String)>,
+) -> Result<bool, String> {
+    let outgrown = async {
+        loop {
+            tokio::time::sleep(SIZE_CHECK).await;
+            if !fits(config, dir).await {
+                return;
+            }
+        }
+    };
+    tokio::select! {
+        done = git(config, dir, args, credential) => done?,
+        () = outgrown => return Ok(false),
+    };
+    Ok(fits(config, dir).await)
+}
+
+async fn fits(config: &Config, dir: &Path) -> bool {
+    let (dir, limit) = (dir.to_owned(), config.max_repo_mb.saturating_mul(1 << 20));
+    tokio::task::spawn_blocking(move || is_within(dir, limit))
+        .await
+        .unwrap_or(false)
+}
+
+/// Whether everything under `dir` takes at most `limit` bytes. Links are not followed.
+fn is_within(dir: PathBuf, limit: u64) -> bool {
+    let mut left = limit;
+    let mut folders = vec![dir];
+    while let Some(folder) = folders.pop() {
+        // git deletes temporary files while they are being counted.
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            let Some(rest) = left.checked_sub(meta.len().max(BLOCK)) else {
+                return false;
+            };
+            left = rest;
+            if meta.is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    true
 }
 
 /// Extra header, for the host it belongs to only.

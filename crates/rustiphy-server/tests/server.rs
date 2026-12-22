@@ -597,6 +597,85 @@ async fn signed_pushes_sync_once_per_burst() {
     t.stop().await;
 }
 
+/// `kb` kilobytes that do not compress, different for each `seed`.
+fn noise(seed: &str, kb: usize) -> String {
+    let digest = |n: usize| Sha256::digest(format!("{seed}{n}"));
+    let bytes: Vec<u8> = (0..kb * 24).flat_map(digest).collect();
+    STANDARD.encode(bytes)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn repositories_stay_under_the_size_limit() {
+    let t = Test::start(|c| c.max_repo_mb = 4).await;
+    let api = Origin::new(t.dir.path(), "api", API);
+    api.push(&[("big.bin", &noise("first", 6000))]);
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[("api", &api)]).await;
+    let key = t.key(&op, "acme", &[("read", "on")]).await;
+    let clone = t.config.data_dir.join("orgs/acme/main/api");
+    // The state of the repository once `runs` syncs have ended.
+    let ended = async |runs: u64| {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let status = t.status(&key).await;
+            let sync = status["workspaces"][0]["repos"][0]["sync"].clone();
+            if sync["runs"] == runs && (sync["status"] == "ok" || sync["status"] == "failed") {
+                return sync;
+            }
+            assert!(Instant::now() < deadline, "{status}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let sync = [("workspace", "main"), ("repo", "api")];
+
+    // A first clone that does not fit leaves nothing behind.
+    let state = ended(1).await;
+    assert!(
+        state["detail"].as_str().unwrap().contains("4 MB"),
+        "{state}"
+    );
+    assert!(!clone.exists());
+
+    // The history alone would pass the limit after a few of these.
+    for n in 2..8 {
+        api.push(&[("big.bin", &noise(&n.to_string(), 700))]);
+        t.act(&op, "acme", "sync", &sync).await;
+        let state = ended(n).await;
+        assert_eq!(state["status"], "ok", "{state}");
+    }
+
+    // One that no longer fits keeps the previous files and their index.
+    let before = std::fs::read(clone.join("big.bin")).unwrap();
+    // Small once compressed: only the checkout passes the limit.
+    let zeros = "0".repeat(8 << 20);
+    for (n, text) in [(8, noise("last", 6000)), (9, zeros)] {
+        api.push(&[
+            ("big.bin", &text),
+            ("src/late.rs", "pub fn too_late() {}\n"),
+        ]);
+        t.act(&op, "acme", "sync", &sync).await;
+        let state = ended(n).await;
+        assert!(
+            state["detail"].as_str().unwrap().contains("4 MB"),
+            "{state}"
+        );
+        assert_eq!(std::fs::read(clone.join("big.bin")).unwrap(), before);
+        assert!(!clone.join("src/late.rs").exists());
+        let (_, found) = t
+            .tool(&key, "get_symbol_source", json!({"symbol": "apply_fee"}))
+            .await;
+        assert!(found.contains("amount + 7"), "{found}");
+    }
+
+    // Back to a reasonable size, it syncs again.
+    api.push(&[("big.bin", "small")]);
+    t.act(&op, "acme", "sync", &sync).await;
+    let state = ended(10).await;
+    assert_eq!(state["status"], "ok", "{state}");
+    assert!(clone.join("src/late.rs").exists());
+    t.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hostile_repository_reads_nothing_outside_itself() {
     let t = Test::start(|_| {}).await;

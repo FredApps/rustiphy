@@ -46,7 +46,12 @@ pub struct Config {
     /// How long to wait for more pushes before syncing.
     pub sync_debounce_ms: u64,
     pub parallel_syncs: usize,
+    /// Longest a single git command may run.
     pub git_timeout_secs: u64,
+    /// Commits of history downloaded; the index only needs the last one.
+    pub git_clone_depth: u32,
+    /// Largest folder of one repository: history, files and index.
+    pub max_repo_mb: u64,
     /// Stores are compacted once every this many syncs of a repository.
     pub compact_every: u64,
     /// Workspaces kept in memory; the least recently used leave first.
@@ -80,6 +85,8 @@ impl Default for Config {
             sync_debounce_ms: 2000,
             parallel_syncs: 2,
             git_timeout_secs: 600,
+            git_clone_depth: 1,
+            max_repo_mb: 1024,
             compact_every: 20,
             loaded_workspaces: 32,
             git_credentials: Vec::new(),
@@ -212,6 +219,12 @@ impl Config {
         self.public_url = self.public_url.trim_end_matches('/').to_owned();
         Url::parse(&self.public_url).context("public_url is not a URL")?;
         ensure!(self.parallel_syncs > 0, "parallel_syncs must be positive");
+        ensure!(
+            self.git_timeout_secs > 0,
+            "git_timeout_secs must be positive"
+        );
+        ensure!(self.git_clone_depth > 0, "git_clone_depth must be positive");
+        ensure!(self.max_repo_mb > 0, "max_repo_mb must be positive");
         ensure!(self.compact_every > 0, "compact_every must be positive");
         ensure!(
             self.loaded_workspaces > 0,

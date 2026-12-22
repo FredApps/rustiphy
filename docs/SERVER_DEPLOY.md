@@ -122,7 +122,7 @@ claude mcp add --transport http rustiphy https://code.example.com/mcp --header "
 | `/webhooks/github?id=` | POST | `X-Hub-Signature-256` |
 | `/webhooks/gitlab?id=` | POST | `X-Gitlab-Token` |
 | `/webhooks/billing/{provider}` | POST | provider signature |
-| `/admin` and below | GET, POST | session cookie from the operator token, an `admin` key or SSO; forms carry a CSRF token |
+| `/admin` and below | GET, POST | session cookie from the operator token, an `admin` key or SSO; forms carry a CSRF token; `/admin/` redirects to `/admin` |
 | `/auth/oidc/login` | GET | none; 404 without SSO |
 | `/auth/oidc/callback` | GET | state cookie and authorization code |
 
@@ -143,7 +143,7 @@ API errors are JSON: `{"error":{"code":"...","message":"..."}}`. `quota_exceeded
 
 A workspace with no synced repository answers `conflict`.
 
-Default limits, all settable in `server.toml`: 300 requests per minute per address, 120 per key, 256 KiB per MCP request and per answer, 5 MiB per webhook body, 600 s per git command.
+Default limits, all settable in `server.toml`: 300 requests per minute per address, 120 per key, 256 KiB per MCP request and per answer, 5 MiB per webhook body.
 
 ## 8. Webhooks
 
@@ -155,6 +155,14 @@ On the organization page, add a webhook for `github` or `gitlab`. The page shows
 A push syncs the declared repositories whose remote and branch match. Other events and branch deletions are ignored. Accepted requests answer 202 with the queued repositories.
 
 One sync runs per repository at a time. Pushes that arrive while it waits are part of that sync; pushes during a run cause one more run. The server waits `sync_debounce_ms` (2 s) before starting and runs `parallel_syncs` (2) syncs at once. Syncs interrupted by a restart are queued again at start.
+
+Each sync is bounded, with these settings of `server.toml`:
+
+- `git_timeout_secs` (600): longest a single git command may run.
+- `git_clone_depth` (1): commits of history downloaded. The index only needs the last one; later syncs stay incremental.
+- `max_repo_mb` (1024): largest folder of one repository, with its history, files and index. It is checked while git runs, every half second, so a fast download can pass it briefly.
+
+A sync that passes a limit fails with the reason on the organization page. A failed first clone is deleted. A failed update deletes what it downloaded and keeps the previous version in service. When old history is what fills the folder, it is deleted and the sync tried once more.
 
 ## 9. Plans and quotas
 
@@ -252,7 +260,7 @@ If `/data/orgs` was lost, sync every repository again after the restore. Until t
 
 Known limits:
 
-- No limit on the size of a clone. Watch the disk.
+- `max_repo_mb` applies to each repository, not to an organization or to the whole server. Watch the disk.
 - A source read during the few seconds of a checkout can show shifted lines.
 - "Tokens saved" is an estimate.
 
