@@ -108,6 +108,7 @@ impl User {
 pub fn router() -> Router<Arc<App>> {
     Router::new()
         .route("/admin", get(home))
+        .route("/admin/", get(|| async { Redirect::permanent("/admin") }))
         .route("/admin/login", get(login_page).post(login))
         .route("/admin/logout", post(logout))
         .route("/admin/orgs", post(create_org))

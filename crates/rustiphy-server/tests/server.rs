@@ -724,6 +724,9 @@ async fn admin_pages_need_a_session_a_role_and_a_csrf_token() {
         cookie: "rustiphy_session=0".to_owned(),
         csrf: op.csrf.clone(),
     };
+    let r = t.page(&nobody, "/admin/").await;
+    assert_eq!(r.status(), StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(r.headers()["location"], "/admin");
     for path in ["/admin", "/admin/orgs/acme"] {
         let r = t.page(&nobody, path).await;
         assert_eq!(r.headers()["location"], "/admin/login");
