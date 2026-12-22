@@ -38,7 +38,7 @@ pub async fn run(path: &Path) -> Result<()> {
             for e in &scan.errors {
                 eprintln!("[watch] skipped: {e}");
             }
-            let g = CodeGraph::build(&scan.files);
+            let g = CodeGraph::from_scan(&scan);
             store.save_full_graph(&g, &root)?;
             println!(
                 "[watch] indexed {} files ({} nodes, {} edges) in {}",

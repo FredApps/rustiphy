@@ -3,7 +3,7 @@
 //! which takes milliseconds and halves the file. The first process to open the
 //! file writes to it; the others read it and follow its commits.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -22,16 +22,18 @@ use crate::error::CoreError;
 use crate::extract::{FileFacts, RawRef};
 use crate::graph::{CodeGraph, UpdateStats};
 use crate::imports::Export;
-use crate::lang::Lang;
+use crate::lang::{Engine, Lang, LanguageRegistry};
 use crate::model::{Node, NodeKind};
-use crate::scan::Stamp;
+use crate::scan::{Skipped, Stamp};
 
 /// Bump when a record layout or the resolution rules change; older indexes are then rebuilt.
-pub const SCHEMA_VERSION: &str = "8";
+pub const SCHEMA_VERSION: &str = "9";
 
 const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const FILES: TableDefinition<&str, &[u8]> = TableDefinition::new("files");
 const NODES: TableDefinition<&str, &[u8]> = TableDefinition::new("nodes");
+/// Files left out of the index, so they are not read again.
+const SKIPPED: TableDefinition<&str, &[u8]> = TableDefinition::new("skipped");
 /// blake3 of a symbol or community -> one-sentence summary. A summary stays
 /// valid as long as the content hash it is keyed by does.
 pub const SEMANTIC_CACHE: TableDefinition<&[u8; 32], &str> = TableDefinition::new("semantic_cache");
@@ -43,6 +45,8 @@ const OPEN_RETRY: Duration = Duration::from_millis(20);
 #[derive(Debug, Serialize, Deserialize)]
 struct FileRecord {
     lang: Lang,
+    /// Where the symbols come from: a syntax tree, `rustiphy.toml` or built-in patterns.
+    engine: Engine,
     file_hash: [u8; 32],
     /// File node first, then symbols in extraction order.
     symbol_ids: Vec<String>,
@@ -139,6 +143,7 @@ impl GraphStore {
             txn.open_table(META)?;
             txn.open_table(FILES)?;
             txn.open_table(NODES)?;
+            txn.open_table(SKIPPED)?;
             txn.open_table(SEMANTIC_CACHE)?;
             txn.commit()?;
         }
@@ -170,8 +175,15 @@ impl GraphStore {
     /// file: rewriting every table copies live pages, which would otherwise
     /// leave the file near twice its live size.
     pub fn save_full_graph(&mut self, g: &CodeGraph, root: &Path) -> Result<(), CoreError> {
+        self.replace(g, root)?;
+        self.compact()?;
+        Ok(())
+    }
+
+    /// [`Self::save_full_graph`] without compacting.
+    pub(crate) fn replace(&self, g: &CodeGraph, root: &Path) -> Result<(), CoreError> {
         let txn = self.write()?;
-        for table in [FILES, NODES] {
+        for table in [FILES, NODES, SKIPPED] {
             txn.delete_table(table)?;
         }
         {
@@ -183,6 +195,12 @@ impl GraphStore {
             meta.insert("schema_version", SCHEMA_VERSION)?;
             meta.insert("root", root.to_string_lossy().as_ref())?;
             meta.insert("last_build", now.as_str())?;
+            meta.insert("languages", g.extracted_with.as_str())?;
+
+            let mut skipped = txn.open_table(SKIPPED)?;
+            for (path, skip) in &g.skipped {
+                skipped.insert(path.as_str(), encode(skip)?.as_slice())?;
+            }
 
             let mut files = txn.open_table(FILES)?;
             for path in g.files() {
@@ -196,7 +214,6 @@ impl GraphStore {
             }
         }
         txn.commit()?;
-        self.compact()?;
         Ok(())
     }
 
@@ -235,9 +252,26 @@ impl GraphStore {
                     nodes.insert(id.as_str(), node_data(g, ix)?.as_slice())?;
                 }
             }
+            let mut skipped = txn.open_table(SKIPPED)?;
+            for path in &st.delta.skipped {
+                match g.skipped.get(path) {
+                    Some(skip) => {
+                        skipped.insert(path.as_str(), encode(skip)?.as_slice())?;
+                    }
+                    None => {
+                        skipped.remove(path.as_str())?;
+                    }
+                }
+            }
         }
         txn.commit()?;
         Ok(())
+    }
+
+    /// Schema of an index written by another version of rustiphy, which is
+    /// about to be rebuilt; `None` when it is current or empty.
+    pub fn outdated_schema(&self) -> Result<Option<String>, CoreError> {
+        Ok(self.meta("schema_version")?.filter(|v| v != SCHEMA_VERSION))
     }
 
     /// A META value, such as `semantic_model`.
@@ -307,27 +341,30 @@ impl GraphStore {
         else {
             return Ok(None);
         };
-        let (files, _) = crate::scan::source_files(root)?;
-        // Files the build skipped (too large, minified) are legitimately absent
-        // from the index; anything else on disk that the index lacks is a change.
+        let registry = LanguageRegistry::load(root)?;
+        if meta
+            .get("languages")?
+            .is_none_or(|v| v.value() != registry.fingerprint())
+        {
+            return Ok(Some(false));
+        }
+        let Some(skipped) = read_skipped(&txn)? else {
+            return Ok(None);
+        };
+        let (files, _) = crate::scan::source_files(root, &registry)?;
+        // Files the build skipped are legitimately absent from the index;
+        // anything else on disk that the index lacks is a change.
         let (accounted, all_ok) = files
             .par_iter()
-            .map(|f| match stored.get(&f.rel) {
-                Some(Some(stamp)) => {
-                    let same =
-                        fs::metadata(&f.abs).ok().as_ref().and_then(Stamp::of) == Some(*stamp);
-                    (1usize, same)
-                }
-                Some(None) => (1, false),
-                None => {
-                    let skipped = fs::metadata(&f.abs)
-                        .is_ok_and(|m| m.len() > crate::scan::MAX_FILE_BYTES)
-                        || (f.lang == Lang::JavaScript
-                            && matches!(
-                                crate::scan::read_source(&f.abs),
-                                Err(CoreError::Minified { .. })
-                            ));
-                    (0, skipped)
+            .map(|f| {
+                let same = |stamp: Option<Stamp>| {
+                    stamp.is_some()
+                        && fs::metadata(&f.abs).ok().as_ref().and_then(Stamp::of) == stamp
+                };
+                match (stored.get(&f.rel), skipped.get(&f.rel)) {
+                    (Some(stamp), _) => (1usize, same(*stamp)),
+                    (None, Some(skip)) => (0, same(skip.stamp)),
+                    (None, None) => (0, false),
                 }
             })
             .fold(|| (0usize, true), |(n, ok), (p, k)| (n + p, ok && k))
@@ -346,6 +383,10 @@ impl GraphStore {
         {
             return Ok(None);
         }
+        let languages = meta.get("languages")?.map(|v| v.value().to_owned());
+        let Some(skipped) = read_skipped(&txn)? else {
+            return Ok(None);
+        };
         // Raw bytes are copied out first so the bincode decoding can run on all cores.
         let mut raw_files = Vec::new();
         for entry in txn.open_table(FILES)?.iter()? {
@@ -397,6 +438,7 @@ impl GraphStore {
                 Some(FileFacts {
                     path,
                     lang: rec.lang,
+                    engine: rec.engine,
                     nodes: file_nodes,
                     contains: rec.contains,
                     refs: rec.unresolved_refs,
@@ -408,8 +450,24 @@ impl GraphStore {
         else {
             return Ok(None);
         };
-        Ok(Some(CodeGraph::restore(parts, &communities)))
+        let mut g = CodeGraph::restore(parts, &communities);
+        g.extracted_with = languages.unwrap_or_default();
+        g.skipped = skipped;
+        Ok(Some(g))
     }
+}
+
+/// `None` when a record no longer decodes.
+fn read_skipped(txn: &ReadTransaction) -> Result<Option<BTreeMap<String, Skipped>>, CoreError> {
+    let mut out = BTreeMap::new();
+    for entry in txn.open_table(SKIPPED)?.iter()? {
+        let (path, value) = entry?;
+        let Ok(skip) = decode(value.value()) else {
+            return Ok(None);
+        };
+        out.insert(path.value().to_owned(), skip);
+    }
+    Ok(Some(out))
 }
 
 fn builder() -> Builder {
@@ -432,6 +490,7 @@ fn file_record(g: &CodeGraph, path: &str) -> Option<FileRecord> {
     let state = g.files.get(path)?;
     Some(FileRecord {
         lang: state.lang,
+        engine: state.engine,
         file_hash: hash_bytes(&g.graph()[state.nodes[0]].hash),
         symbol_ids: state
             .nodes
@@ -506,10 +565,10 @@ mod tests {
     fn test_bincode_redb_migration() {
         let dir = tempfile::tempdir().unwrap();
         let facts = [
-            crate::extract::extract("a.rs", Lang::Rust, "pub fn a() { b(); }\npub fn b() {}"),
+            crate::extract::extract("a.rs", Lang::RUST, "pub fn a() { b(); }\npub fn b() {}"),
             crate::extract::extract(
                 "c.py",
-                Lang::Python,
+                Lang::PYTHON,
                 "class C:\n    def m(self):\n        pass\n",
             ),
         ]
@@ -519,20 +578,23 @@ mod tests {
         store.save_full_graph(&g, dir.path()).unwrap();
         let loaded = store.load_graph().unwrap().expect("current schema loads");
         assert_eq!(dump(&loaded), dump(&g));
+        assert_eq!(store.outdated_schema().unwrap(), None);
 
         let txn = store.write().unwrap();
         txn.open_table(META)
             .unwrap()
-            .insert("schema_version", "1")
+            .insert("schema_version", "8")
             .unwrap();
         txn.commit().unwrap();
         assert!(store.load_graph().unwrap().is_none());
+        assert_eq!(store.outdated_schema().unwrap().as_deref(), Some("8"));
+        assert_eq!(store.matches_disk(dir.path()).unwrap(), None);
     }
 
     #[test]
     fn test_undecodable_record_means_no_index() {
         let dir = tempfile::tempdir().unwrap();
-        let facts = crate::extract::extract("a.rs", Lang::Rust, "pub fn a() {}").unwrap();
+        let facts = crate::extract::extract("a.rs", Lang::RUST, "pub fn a() {}").unwrap();
         let g = CodeGraph::build(&[facts]);
         let mut store = GraphStore::open_or_create(&dir.path().join("index.redb")).unwrap();
         store.save_full_graph(&g, dir.path()).unwrap();
@@ -557,7 +619,7 @@ mod tests {
                         )
                     })
                     .collect();
-                crate::extract::extract(&format!("src/m{i}.rs"), Lang::Rust, &src).unwrap()
+                crate::extract::extract(&format!("src/m{i}.rs"), Lang::RUST, &src).unwrap()
             })
             .collect();
         let g = CodeGraph::build(&facts);

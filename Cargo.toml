@@ -11,9 +11,9 @@ readme = "README.md"
 rust-version = "1.85"
 
 [workspace.dependencies]
-rustiphy-compact = { path = "crates/rustiphy-compact", version = "0.1.0" }
-rustiphy-core = { path = "crates/rustiphy-core", version = "0.1.0" }
-rustiphy-llm = { path = "crates/rustiphy-llm", version = "0.1.0" }
+rustiphy-compact = { path = "crates/rustiphy-compact", version = "0.1.0", default-features = false }
+rustiphy-core = { path = "crates/rustiphy-core", version = "0.1.0", default-features = false }
+rustiphy-llm = { path = "crates/rustiphy-llm", version = "0.1.0", default-features = false }
 
 anyhow = "1.0.105"
 # 3.0.0 is a tombstone release that only holds a compile error: stay on 2.x.
@@ -25,6 +25,7 @@ notify-debouncer-mini = "0.8.0"
 petgraph = "0.8.3"
 rayon = "1.12.0"
 redb = "5.0.1"
+regex = "1.13.2"
 rmcp = { version = "3.16.0", features = ["server", "transport-io", "macros"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -34,13 +35,38 @@ tempfile = "3"
 thiserror = "2.0.21"
 tiny_http = "0.12.0"
 tiktoken-rs = "0.12.1"
-toml_edit = "0.25.21"
+toml_edit = { version = "0.25.21", features = ["serde"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "signal", "sync"] }
 tree-sitter = "0.27.2"
+tree-sitter-bash = "0.25.1"
+tree-sitter-c = "0.24.2"
+tree-sitter-c-sharp = "0.25.0"
+tree-sitter-containerfile = "0.9.2"
+tree-sitter-cpp = "0.23.4"
+tree-sitter-css = "0.25.0"
+tree-sitter-dart = "0.3.0"
+tree-sitter-elixir = "0.3.5"
+tree-sitter-go = "0.25.0"
+tree-sitter-graphql = "0.3.0"
+tree-sitter-hcl = "1.1.0"
+tree-sitter-html = "0.23.2"
+tree-sitter-java = "0.23.5"
 tree-sitter-javascript = "0.25.0"
+tree-sitter-json = "0.24.8"
+tree-sitter-kotlin-ng = "1.1.0"
+tree-sitter-lua = "0.5.0"
+tree-sitter-php = "0.25.2"
+tree-sitter-proto = "0.6.1"
 tree-sitter-python = "0.25.0"
+tree-sitter-ruby = "0.23.1"
 tree-sitter-rust = "0.24.2"
+tree-sitter-scala = "0.26.15"
+tree-sitter-sequel = "0.3.13"
+tree-sitter-swift = "0.7.4"
+tree-sitter-toml-ng = "0.7.0"
 tree-sitter-typescript = "0.23.2"
+tree-sitter-yaml = "0.7.2"
+tree-sitter-zig = "1.1.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -3,7 +3,8 @@
 
 use std::ops::Range;
 
-use rustiphy_core::Lang;
+use rustiphy_core::outline::Outline;
+use rustiphy_core::{Lang, LanguageRegistry};
 use tree_sitter::Node as Ts;
 
 use crate::error::CompactError;
@@ -46,9 +47,115 @@ pub fn skeletonize_file(
     lang: Lang,
     focus_symbols: &[String],
 ) -> Result<SkeletonResult, CompactError> {
-    let tree = lang.parse(source).ok_or(CompactError::Parse)?;
+    skeletonize_with(&LanguageRegistry::builtin(), source, lang, focus_symbols)
+}
+
+/// [`skeletonize_file`] with the languages of a repository.
+pub fn skeletonize_with(
+    registry: &LanguageRegistry,
+    source: &str,
+    lang: Lang,
+    focus_symbols: &[String],
+) -> Result<SkeletonResult, CompactError> {
     let focus: Vec<(Option<&str>, &str)> = focus_symbols.iter().map(|s| split_focus(s)).collect();
-    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let (edits, kept) = match registry.outline(lang, source) {
+        Some(outline) => outline_edits(&outline, source, &focus),
+        None => tree_edits(source, lang, &focus)?,
+    };
+    Ok(rewrite(source, edits, &kept))
+}
+
+type Edits = Vec<(Range<usize>, String)>;
+
+/// Edits for a language described by its outline rather than its syntax tree.
+fn outline_edits(
+    outline: &Outline,
+    src: &str,
+    focus: &[(Option<&str>, &str)],
+) -> (Edits, Vec<Range<usize>>) {
+    let mut edits: Edits = Vec::new();
+    let mut kept = Vec::new();
+    let mut done = 0;
+    for f in &outline.functions {
+        if f.range.start < done {
+            continue;
+        }
+        done = f.range.end;
+        let owner = f.owner.as_deref().and_then(|o| o.rsplit([':', '.']).next());
+        if focus
+            .iter()
+            .any(|&(o, name)| name == f.name && o.is_none_or(|o| owner == Some(o)))
+        {
+            kept.push(f.range.clone());
+            continue;
+        }
+        let body = &src[f.body.clone()];
+        let stub = if body.starts_with('{') {
+            "{ ... }"
+        } else if body.starts_with("do") && body.ends_with("end") {
+            "do ... end"
+        } else {
+            "..."
+        };
+        if stub.len() < body.len() {
+            edits.push((f.body.clone(), stub.to_owned()));
+        }
+    }
+    // A run of comment lines counts as one comment.
+    let mut last_end = None;
+    for doc in &outline.docs {
+        let text = src[doc.clone()].trim_end();
+        let end = doc.start + text.len();
+        let own_line = src[line_start(src, doc.start)..doc.start].trim().is_empty();
+        let gap = last_end.map(|e: usize| &src[e.min(doc.start)..doc.start]);
+        last_end = (own_line && !text.starts_with("#!")).then_some(end);
+        if kept.iter().any(|k| k.contains(&doc.start)) {
+            continue;
+        }
+        let continues =
+            own_line && gap.is_some_and(|g| g.trim().is_empty() && g.matches('\n').count() == 1);
+        if continues {
+            edits.push((whole_line(src, doc.start..end), String::new()));
+        } else if text.contains('\n') {
+            let short = first_comment_line(text);
+            if short.len() < text.len() {
+                edits.push((doc.start..end, short));
+            }
+        }
+    }
+    (edits, kept)
+}
+
+/// `/* first line */` out of a longer block comment.
+fn first_comment_line(text: &str) -> String {
+    let mut lines = text.lines().map(str::trim);
+    let mut first = lines.next().unwrap_or("").to_owned();
+    if !first.contains(char::is_alphanumeric) {
+        let next = lines.find(|l| l.contains(char::is_alphanumeric));
+        first = format!(
+            "{first} {}",
+            next.unwrap_or("").trim_start_matches(['*', ' '])
+        );
+    }
+    let close = text
+        .rfind(|c: char| c.is_alphanumeric() || c.is_whitespace())
+        .map_or("", |i| {
+            text[i..].trim_start_matches(|c: char| c.is_alphanumeric() || c.is_whitespace())
+        });
+    if first.ends_with(close) {
+        first
+    } else {
+        format!("{first} {close}")
+    }
+}
+
+fn tree_edits(
+    source: &str,
+    lang: Lang,
+    focus: &[(Option<&str>, &str)],
+) -> Result<(Edits, Vec<Range<usize>>), CompactError> {
+    let tree = lang.parse(source).ok_or(CompactError::Parse)?;
+    let mut edits: Edits = Vec::new();
     let mut kept: Vec<Range<usize>> = Vec::new();
     let mut doc_row: Option<usize> = None;
     let mut cursor = tree.walk();
@@ -83,10 +190,14 @@ pub fn skeletonize_file(
         }
     }
 
+    Ok((edits, kept))
+}
+
+fn rewrite(source: &str, mut edits: Edits, kept: &[Range<usize>]) -> SkeletonResult {
     // Blank-line runs collapse everywhere except inside kept or stubbed bodies.
     let overlaps =
         |r: &Range<usize>, other: &Range<usize>| r.start < other.end && other.start < r.end;
-    let blanks: Vec<(Range<usize>, String)> = extra_blank_lines(source)
+    let blanks: Edits = extra_blank_lines(source)
         .filter(|r| {
             !kept.iter().any(|k| overlaps(r, k)) && !edits.iter().any(|(e, _)| overlaps(r, e))
         })
@@ -114,20 +225,20 @@ pub fn skeletonize_file(
     } else {
         (1.0 - skeleton_tokens as f64 / original_tokens as f64) * 100.0
     };
-    Ok(SkeletonResult {
+    SkeletonResult {
         code,
         original_tokens,
         skeleton_tokens,
         reduction_pct,
-    })
+    }
 }
 
 /// The block body of a function-like node, if it has one.
 fn function_body(lang: Lang, n: Ts) -> Option<Ts> {
     let is_fn = match lang {
-        Lang::Rust => n.kind() == "function_item",
-        Lang::Python => n.kind() == "function_definition",
-        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => matches!(
+        Lang::RUST => n.kind() == "function_item",
+        Lang::PYTHON => n.kind() == "function_definition",
+        _ => matches!(
             n.kind(),
             "function_declaration"
                 | "generator_function_declaration"
@@ -197,7 +308,7 @@ fn function_name<'s>(n: Ts, src: &'s str) -> Option<&'s str> {
 }
 
 fn stub(lang: Lang, func: Ts, body: Ts, src: &str) -> String {
-    if lang != Lang::Python {
+    if lang != Lang::PYTHON {
         return BODY_STUB.to_owned();
     }
     // `def f(): return 1` keeps everything on one line.
@@ -246,7 +357,7 @@ fn doc_edit(
 ) -> Option<(Range<usize>, String)> {
     let text = &src[n.byte_range()];
     match (lang, n.kind()) {
-        (Lang::Rust, "line_comment") => {
+        (Lang::RUST, "line_comment") => {
             let is_doc =
                 (text.starts_with("///") && !text.starts_with("////")) || text.starts_with("//!");
             if !is_doc {
@@ -257,7 +368,7 @@ fn doc_edit(
             *doc_row = Some(row);
             continues.then(|| (whole_line(src, n.byte_range()), String::new()))
         }
-        (Lang::Rust, "block_comment") | (_, "comment")
+        (Lang::RUST, "block_comment") | (_, "comment")
             if text.starts_with("/**") && text.contains('\n') =>
         {
             let first = text
@@ -269,7 +380,7 @@ fn doc_edit(
                 .unwrap_or("");
             Some((n.byte_range(), format!("/** {first} */")))
         }
-        (Lang::Python, "expression_statement") => {
+        (Lang::PYTHON, "expression_statement") => {
             let parent = n.parent()?;
             let is_doc_slot = n.prev_named_sibling().is_none()
                 && (parent.kind() == "module"
@@ -375,7 +486,7 @@ trait Store {
 
     #[test]
     fn test_skeletonizer_rust_and_python() {
-        let r = skeletonize_file(RUST, Lang::Rust, &["Claims::expired".to_owned()]).unwrap();
+        let r = skeletonize_file(RUST, Lang::RUST, &["Claims::expired".to_owned()]).unwrap();
         let code = &r.code;
         assert!(code.contains("use std::collections::HashMap;"));
         assert!(code.contains("/// Verifies a token.\n#[inline]\n"));
@@ -396,7 +507,7 @@ trait Store {
             "blank runs collapse outside bodies"
         );
         assert!(r.skeleton_tokens < r.original_tokens && r.reduction_pct > 0.0);
-        let reparsed = Lang::Rust.parse(code).unwrap();
+        let reparsed = Lang::RUST.parse(code).unwrap();
         assert!(!reparsed.root_node().has_error(), "{code}");
 
         let py = r#"import os
@@ -424,7 +535,7 @@ class Repo:
 
 def helper(x): return x + 1
 "#;
-        let r = skeletonize_file(py, Lang::Python, &["load".to_owned()]).unwrap();
+        let r = skeletonize_file(py, Lang::PYTHON, &["load".to_owned()]).unwrap();
         let code = &r.code;
         assert!(code.contains("import os\nfrom .db import get\n"));
         assert!(code.contains("class Repo:\n    \"\"\"Stores things.\"\"\"\n"));
@@ -438,14 +549,14 @@ def helper(x): return x + 1
             )
         );
         assert!(code.contains("def helper(x): ...\n"));
-        let reparsed = Lang::Python.parse(code).unwrap();
+        let reparsed = Lang::PYTHON.parse(code).unwrap();
         assert!(!reparsed.root_node().has_error(), "{code}");
     }
 
     #[test]
     fn javascript_bodies_and_jsdoc() {
         let js = "/**\n * Adds.\n * @param a\n */\nexport function add(a, b) { return a + b; }\nclass K { m() { return 1; } }\nconst f = (x) => { return x; };\nconst g = (x) => x * 2;\n";
-        let r = skeletonize_file(js, Lang::TypeScript, &["f".to_owned()]).unwrap();
+        let r = skeletonize_file(js, Lang::TYPESCRIPT, &["f".to_owned()]).unwrap();
         assert_eq!(
             r.code,
             "/** Adds. */\nexport function add(a, b) { /* ... */ }\nclass K { m() { /* ... */ } }\nconst f = (x) => { return x; };\nconst g = (x) => x * 2;\n"
@@ -455,7 +566,7 @@ def helper(x): return x + 1
     #[test]
     fn test_skeleton_scoped_focus_and_dsl_owner_sig() {
         let src = "struct Foo;\nimpl Foo {\n    fn bar(&self) -> u8 { 1 }\n}\nstruct Other;\nimpl<T> Other {\n    fn bar(&self) -> u8 { 2 }\n}\nfn bar() -> u8 { 3 }\n";
-        let scoped = skeletonize_file(src, Lang::Rust, &["Foo::bar".to_owned()])
+        let scoped = skeletonize_file(src, Lang::RUST, &["Foo::bar".to_owned()])
             .unwrap()
             .code;
         assert!(scoped.contains("fn bar(&self) -> u8 { 1 }"), "{scoped}");
@@ -463,13 +574,13 @@ def helper(x): return x + 1
             !scoped.contains("{ 2 }") && !scoped.contains("{ 3 }"),
             "{scoped}"
         );
-        let any = skeletonize_file(src, Lang::Rust, &["bar".to_owned()])
+        let any = skeletonize_file(src, Lang::RUST, &["bar".to_owned()])
             .unwrap()
             .code;
         assert!(any.contains("{ 1 }") && any.contains("{ 2 }") && any.contains("{ 3 }"));
 
         let py = "class Foo:\n    def bar(self):\n        return 1\n\nclass Other:\n    def bar(self):\n        return 2\n";
-        let scoped = skeletonize_file(py, Lang::Python, &["Foo.bar".to_owned()])
+        let scoped = skeletonize_file(py, Lang::PYTHON, &["Foo.bar".to_owned()])
             .unwrap()
             .code;
         assert!(
@@ -478,7 +589,7 @@ def helper(x): return x + 1
         );
 
         let g = rustiphy_core::CodeGraph::build(&[
-            rustiphy_core::extract("a.rs", Lang::Rust, src).unwrap()
+            rustiphy_core::extract("a.rs", Lang::RUST, src).unwrap()
         ]);
         let sigs: Vec<String> = g
             .nodes_by_id()
@@ -492,11 +603,27 @@ def helper(x): return x + 1
         assert!(sigs.contains(&"fn bar() -> u8".to_owned()));
         let pg =
             rustiphy_core::CodeGraph::build(&[
-                rustiphy_core::extract("a.py", Lang::Python, py).unwrap()
+                rustiphy_core::extract("a.py", Lang::PYTHON, py).unwrap()
             ]);
         assert!(
             pg.nodes_by_id()
                 .any(|i| crate::dsl::signature(&pg.graph()[i]) == "Foo.def bar(self)")
         );
+    }
+
+    #[test]
+    fn outlined_languages_keep_signatures_and_focused_bodies() {
+        let lang = |ext: &str| Lang::from_path(std::path::Path::new(&format!("a.{ext}"))).unwrap();
+        let sol = "/**\n * Vault doc.\n * More.\n */\ncontract Vault {\n    // One.\n    // Two.\n    function add(uint x) public {\n        // inside\n        b(x);\n    }\n\n    function b(uint x) internal {\n        total += x;\n    }\n}\n";
+        let r = skeletonize_file(sol, lang("sol"), &["Vault.b".to_owned()]).unwrap();
+        assert_eq!(
+            r.code,
+            "/** Vault doc. */\ncontract Vault {\n    // One.\n    function add(uint x) public { ... }\n\n    function b(uint x) internal {\n        total += x;\n    }\n}\n"
+        );
+        assert!(r.reduction_pct > 0.0);
+
+        let lua = "-- Doc.\n-- More.\nlocal function f(a)\n  local b = a + 1\n  return b\nend\n";
+        let r = skeletonize_file(lua, lang("lua"), &[]).unwrap();
+        assert_eq!(r.code, "-- Doc.\nlocal function f(a)\n  ...\nend\n");
     }
 }

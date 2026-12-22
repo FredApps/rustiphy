@@ -13,7 +13,7 @@ pub(crate) fn fixture() -> CodeGraph {
                     )
                 })
                 .collect();
-            extract(&format!("src/services/module_{f}.rs"), Lang::Rust, &src).unwrap()
+            extract(&format!("src/services/module_{f}.rs"), Lang::RUST, &src).unwrap()
         })
         .collect();
     CodeGraph::build(&files)

@@ -8,8 +8,9 @@ use tree_sitter::Node as Ts;
 
 use crate::imports::{self, Bindings, Export, Imports};
 use crate::jsconfig::JsAliases;
-use crate::lang::Lang;
+use crate::lang::{Engine, Lang, LanguageRegistry};
 use crate::model::{EdgeKind, Node, NodeKind};
+use crate::outline::{self, Outline, Parsed, Tree};
 use crate::scan::Stamp;
 use crate::values::{Frame, Values, is_constant_name};
 
@@ -34,7 +35,8 @@ pub struct RawRef {
     pub target: String,
     pub hint: Option<String>,
     /// Module the target is imported from (Python, JavaScript): `/src/a/util`
-    /// is exactly that file, `lib/util` any file whose path ends so.
+    /// is exactly that file, `lib/util` any file whose path ends so. Other
+    /// languages use the prefixes of [`crate::outline`].
     pub module: Option<String>,
     pub member: bool,
     /// Rust: `hint` is the inferred type of the receiver, trusted as-is.
@@ -47,6 +49,7 @@ pub struct RawRef {
 pub struct FileFacts {
     pub path: String,
     pub lang: Lang,
+    pub engine: Engine,
     pub nodes: Vec<Node>,
     pub contains: Vec<(usize, usize)>,
     pub refs: Vec<RawRef>,
@@ -114,7 +117,54 @@ pub(crate) struct Scope {
 /// Extracts definitions and references from `src`. `path` must be the
 /// root-relative `/`-separated path. Returns `None` if parsing fails.
 pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
-    extract_with(path, lang, src, None)
+    LanguageRegistry::builtin().extract(path, lang, src, None)
+}
+
+impl LanguageRegistry {
+    /// Symbols and references of one file, by the engine its language calls for.
+    pub(crate) fn extract(
+        &self,
+        path: &str,
+        lang: Lang,
+        src: &str,
+        aliases: Option<&JsAliases>,
+    ) -> Option<FileFacts> {
+        if lang.is_core() {
+            return extract_with(path, lang, src, aliases);
+        }
+        let (tree, parsed) = self.parse_other(path, lang, src)?;
+        let sep = self.query(lang).map_or(".", |q| q.sep);
+        let engine = self.engine(lang);
+        Some(outline::assemble(
+            path,
+            lang,
+            engine,
+            src,
+            sep,
+            &tree,
+            parsed.refs,
+        ))
+    }
+
+    /// Function bodies and comments of a file in a language without a dedicated
+    /// extractor; `None` for the others, whose skeletons read the syntax tree.
+    pub fn outline(&self, lang: Lang, src: &str) -> Option<Outline> {
+        if lang.is_core() {
+            return None;
+        }
+        let (tree, parsed) = self.parse_other("", lang, src)?;
+        Some(Outline::of(&tree, parsed.docs))
+    }
+
+    fn parse_other(&self, path: &str, lang: Lang, src: &str) -> Option<(Tree, Parsed)> {
+        if let (Some(q), None) = (self.query(lang), self.custom(lang)) {
+            let grammar = lang.spec()?.grammar.as_ref()?;
+            return crate::grammar::analyze(grammar, q, path, src);
+        }
+        let mut parsed = self.rules(lang).analyze(path, src);
+        let tree = Tree::of(std::mem::take(&mut parsed.defs), Vec::new());
+        Some((tree, parsed))
+    }
 }
 
 pub(crate) fn extract_with(
@@ -124,21 +174,12 @@ pub(crate) fn extract_with(
     aliases: Option<&JsAliases>,
 ) -> Option<FileFacts> {
     let tree = lang.parse(src)?;
-    let sep = if lang == Lang::Rust { "::" } else { "." };
+    let sep = if lang == Lang::RUST { "::" } else { "." };
     let mut facts = FileFacts {
         path: path.to_owned(),
         lang,
-        nodes: vec![Node {
-            id: path.to_owned(),
-            kind: NodeKind::File,
-            name: module_name(path),
-            qualified_name: path.to_owned(),
-            path: path.to_owned(),
-            start_line: 1,
-            end_line: src.lines().count().max(1) as u32,
-            signature: String::new(),
-            hash: hash(src),
-        }],
+        engine: Engine::TreeSitter,
+        nodes: vec![outline::file_node(path, src)],
         contains: Vec::new(),
         refs: Vec::new(),
         exports: Vec::new(),
@@ -146,7 +187,7 @@ pub(crate) fn extract_with(
     };
     let mut bindings = Bindings::default();
     let mut seen: HashMap<String, u32> = HashMap::new();
-    let fields = Rc::new(if lang == Lang::Rust {
+    let fields = Rc::new(if lang == Lang::RUST {
         rust_fields(&tree, src)
     } else {
         HashMap::new()
@@ -314,7 +355,7 @@ pub fn hash(text: &str) -> String {
 
 /// Name a file is imported by: its stem, or the directory for `mod.rs`,
 /// `__init__.py` and `index.*`.
-fn module_name(path: &str) -> String {
+pub(crate) fn module_name(path: &str) -> String {
     let mut parts = path.rsplit('/');
     let file = parts.next().unwrap_or(path);
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
@@ -324,7 +365,7 @@ fn module_name(path: &str) -> String {
     }
 }
 
-fn join(prefix: &str, sep: &str, name: &str) -> String {
+pub(crate) fn join(prefix: &str, sep: &str, name: &str) -> String {
     if prefix.is_empty() {
         name.to_owned()
     } else {
@@ -333,7 +374,7 @@ fn join(prefix: &str, sep: &str, name: &str) -> String {
 }
 
 /// Collapses whitespace and drops the trailing body opener.
-fn signature(head: &str) -> String {
+pub(crate) fn signature(head: &str) -> String {
     let joined = head.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut s = joined.as_str();
     s = s.strip_suffix("=>").unwrap_or(s);
@@ -387,9 +428,9 @@ fn classify(
     aliases: Option<&JsAliases>,
 ) -> Option<Item> {
     match lang {
-        Lang::Rust => rust(n, src, scope),
-        Lang::Python => python(n, src, path, scope, frames),
-        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js(n, src, path, scope, frames, aliases),
+        Lang::RUST => rust(n, src, scope),
+        Lang::PYTHON => python(n, src, path, scope, frames),
+        _ => js(n, src, path, scope, frames, aliases),
     }
 }
 

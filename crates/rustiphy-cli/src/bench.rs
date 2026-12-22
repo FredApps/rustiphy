@@ -8,9 +8,9 @@ use anyhow::Result;
 use petgraph::Direction;
 use rayon::prelude::*;
 use rustiphy_compact::dsl::{self, Header, Summaries};
-use rustiphy_compact::{SliceQuery, count_tokens, skeletonize_file, slice_subgraph};
+use rustiphy_compact::{SliceQuery, count_tokens, skeletonize_with, slice_subgraph};
 use rustiphy_core::NodeKind;
-use rustiphy_core::scan::{read_source, source_files};
+use rustiphy_core::scan::read_source;
 
 use crate::index::{self, repo_name, repo_root};
 
@@ -28,11 +28,11 @@ pub fn run(path: &Path) -> Result<()> {
     let root = repo_root(path)?;
     let repo = repo_name(&root);
     let (g, _) = index::load(&root)?;
-    let (files, _) = source_files(&root)?;
+    let files: Vec<&str> = g.files().collect();
 
     let sources: Vec<(String, String)> = files
         .par_iter()
-        .filter_map(|f| Some((f.rel.clone(), read_source(&f.abs).ok()?)))
+        .filter_map(|rel| Some(((*rel).to_owned(), read_source(&root.join(rel)).ok()?)))
         .collect();
     let file_tokens: HashMap<&str, usize> = sources
         .par_iter()
@@ -56,8 +56,8 @@ pub fn run(path: &Path) -> Result<()> {
         .into_par_iter()
         .take(LARGEST_FILES)
         .filter_map(|(rel, src)| {
-            let lang = rustiphy_core::Lang::from_path(Path::new(rel))?;
-            let r = skeletonize_file(src, lang, &[]).ok()?;
+            let (lang, _) = g.file_language(rel)?;
+            let r = skeletonize_with(g.registry(), src, lang, &[]).ok()?;
             Some((r.original_tokens, r.skeleton_tokens))
         })
         .collect();

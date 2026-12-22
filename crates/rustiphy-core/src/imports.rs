@@ -120,14 +120,14 @@ impl Bindings {
                         continue;
                     };
                     // Rust paths say little about files: only a renamed symbol gains from them.
-                    if lang != Lang::Rust || i.target != r.target {
+                    if lang != Lang::RUST || i.target != r.target {
                         r.target.clone_from(&i.target);
                         r.hint.clone_from(&i.hint);
                         r.module.clone_from(&i.module);
                     }
                 }
                 Some(h) => {
-                    let Some(i) = lookup(h).filter(|_| lang != Lang::Rust || !r.member || r.typed)
+                    let Some(i) = lookup(h).filter(|_| lang != Lang::RUST || !r.member || r.typed)
                     else {
                         continue;
                     };
@@ -141,7 +141,7 @@ impl Bindings {
                         r.module = i
                             .module
                             .as_deref()
-                            .filter(|_| lang == Lang::Python)
+                            .filter(|_| lang == Lang::PYTHON)
                             .map(|m| format!("{}/{}", m.trim_start_matches('/'), i.target));
                     }
                     if i.target != DEFAULT {
