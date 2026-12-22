@@ -22,7 +22,7 @@ const MAX_PENDING: usize = 1000;
 /// Tolerated difference between the clocks, in seconds.
 const SKEW: u64 = 60;
 
-type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
+pub type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
 
 /// What one sign-in attempt must prove when it comes back.
 #[derive(Clone)]

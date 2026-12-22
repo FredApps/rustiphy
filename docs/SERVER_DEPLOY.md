@@ -126,6 +126,7 @@ claude mcp add --transport http rustiphy https://api.rustiphy.xyz/mcp --header "
 | `/webhooks/github?id=` | POST | `X-Hub-Signature-256` |
 | `/webhooks/gitlab?id=` | POST | `X-Gitlab-Token` |
 | `/webhooks/billing/{provider}` | POST | provider signature |
+| `/api/billing/checkout` | POST | key with `admin`, or an owner or operator session of `/admin`; creates a Polar checkout for one organization, see section 11 |
 | `/billing/success`, `/billing/cancel` | GET | none; static pages buyers come back to, they change nothing |
 | `/admin` and below | GET, POST | session cookie from the operator token, an `admin` key or SSO; forms carry a CSRF token; `/admin/` redirects to `/admin` |
 | `/auth/oidc/login` | GET | none; 404 without SSO |
@@ -217,7 +218,9 @@ webhook_secret_env = "POLAR_WEBHOOK_SECRET"
 
 In `.env`: `POLAR_WEBHOOK_SECRET` (the `whsec_...` value), `POLAR_PRODUCT_ID_PRO`, `POLAR_PRODUCT_ID_TEAM`. All three are required, and `NAME_FILE` works for each. The server does not start when one is missing.
 
-`mode` only labels the logs. The sandbox and production have separate secrets and product ids: change the four values together.
+`POLAR_ACCESS_TOKEN` is optional: an organization access token of Polar with the scope `checkouts:write`. Without it the server starts and reads webhooks, but `POST /api/billing/checkout` answers 503.
+
+`mode` selects the API that creates checkouts: `https://sandbox-api.polar.sh` or `https://api.polar.sh`. The sandbox and production have separate secrets, tokens and product ids: change all of them together.
 
 At Polar:
 
@@ -238,7 +241,33 @@ Polar replaces `{CHECKOUT_ID}`. The page only thanks the buyer and shows the ref
 
 Refused events count towards the 10 failures in a row after which Polar disables the endpoint, and one purchase sends several events. A public link can therefore cut the events of pilot customers too: keep public links to a few supervised sales, and check the state of the endpoint at Polar after each one.
 
-Selling to many customers without supervision needs the Polar Checkout API, to create one session per organization with its `org_id`. The server does not do this yet.
+To sell to many customers without supervision, use the checkout endpoint below.
+
+#### Checkout endpoint
+
+`POST /api/billing/checkout` creates one Polar checkout session for one organization. The server sets the metadata `org_id` and the success URL `{public_url}/billing/success?checkout_id={CHECKOUT_ID}` itself.
+
+```sh
+curl https://api.rustiphy.xyz/api/billing/checkout \
+  -H "Authorization: Bearer rsk_..." -H "Content-Type: application/json" \
+  -d '{"org_id":"acme","plan":"pro"}'
+```
+
+The answer is `{"checkout_id":"...","url":"https://..."}`: send the buyer to `url`. `plan` is `pro` or `team`.
+
+The caller is either an API key with the `admin` permission, for its own organization, or a session of `/admin` opened by an owner of the organization or by the operator. A session also sends the `csrf` value of the forms of `/admin` in the JSON body. A free or suspended organization can use the endpoint. The admin pages have no button for it yet.
+
+| Status | Meaning |
+| --- | --- |
+| 200 | checkout created |
+| 400 | invalid body or plan |
+| 401 | no valid key or session |
+| 403 | missing right, or another organization |
+| 404 | unknown organization, for the operator only |
+| 500 | Polar refused or did not answer: the cause is in the logs |
+| 503 | billing, token or product not configured |
+
+#### Subscription events
 
 | Subscription state | Effect |
 | --- | --- |

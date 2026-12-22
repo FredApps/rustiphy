@@ -9,9 +9,17 @@ use serde::Deserialize;
 use crate::config::{BillingConfig, Secret};
 use crate::crypto::{hmac_hex, same};
 use crate::error::AppError;
+use crate::oidc::Pending;
 use crate::plan::Plan;
 use crate::polar::Polar;
 use crate::tenant::{BillingChange, BillingEvent};
+
+/// A payment page opened for one organization.
+#[derive(Deserialize)]
+pub struct Checkout {
+    pub id: String,
+    pub url: String,
+}
 
 pub trait BillingProvider: Send + Sync {
     /// Name in the webhook path.
@@ -20,6 +28,17 @@ pub trait BillingProvider: Send + Sync {
     /// Checks the signature, then reads the event. `None` for an event that
     /// says nothing about a subscription.
     fn event(&self, headers: &HeaderMap, body: &[u8]) -> Result<Option<BillingEvent>, AppError>;
+
+    /// Opens a payment page for a paid plan. The provider must send `org` back
+    /// in its webhooks.
+    fn checkout<'a>(
+        &'a self,
+        _org: &'a str,
+        _plan: Plan,
+        _success_url: &'a str,
+    ) -> Pending<'a, Checkout> {
+        Box::pin(async { Err(AppError::Unavailable("checkout")) })
+    }
 }
 
 pub fn provider(config: &BillingConfig) -> anyhow::Result<Box<dyn BillingProvider>> {
@@ -27,7 +46,7 @@ pub fn provider(config: &BillingConfig) -> anyhow::Result<Box<dyn BillingProvide
         "mock" => Box::new(Mock {
             secret: config.webhook_secret.clone(),
         }),
-        "polar" => Box::new(Polar::new(config)),
+        "polar" => Box::new(Polar::new(config)?),
         "paddle" => Box::new(Planned::Paddle),
         "lemonsqueezy" => Box::new(Planned::LemonSqueezy),
         other => anyhow::bail!(

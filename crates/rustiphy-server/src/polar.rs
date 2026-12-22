@@ -1,41 +1,60 @@
-//! Polar webhooks. Read in the documentation and the server code of Polar in
-//! December 2026: <https://polar.sh/docs/integrate/webhooks/delivery>.
+//! Polar webhooks and checkouts. Read in the documentation and the server code
+//! of Polar in December 2026: <https://polar.sh/docs/integrate/webhooks/delivery>
+//! and <https://polar.sh/docs/api-reference/checkouts/create-session>.
+
+use std::time::Duration;
 
 use axum::http::HeaderMap;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use chrono::DateTime;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
-use crate::billing::BillingProvider;
-use crate::config::{BillingConfig, Products};
+use crate::billing::{BillingProvider, Checkout};
+use crate::config::{BillingConfig, BillingMode, Products, Secret};
 use crate::crypto::{hmac_sha256, same};
 use crate::error::AppError;
+use crate::oidc::Pending;
 use crate::plan::Plan;
 use crate::tenant::{BillingChange, BillingEvent, now};
 
 /// Largest difference with the clock of Polar, in seconds: an older request is a replay.
 const TOLERANCE: u64 = 300;
+/// Version of the API the checkout request is written for.
+const API_VERSION: &str = "2026-10";
 
 pub struct Polar {
     /// Polar signs in one of two ways, depending on the age of the secret.
     keys: Vec<Vec<u8>>,
     products: Products,
+    api: String,
+    token: Secret,
+    http: reqwest::Client,
 }
 
 impl Polar {
-    pub fn new(config: &BillingConfig) -> Self {
+    pub fn new(config: &BillingConfig) -> anyhow::Result<Self> {
         let secret = config.webhook_secret.expose();
         // Secrets chosen by hand or generated before 2026-09-08: the text itself is the key.
         let mut keys = vec![secret.as_bytes().to_vec()];
         // Standard Webhooks: base64 after the prefix.
         let encoded = secret.strip_prefix("whsec_").unwrap_or(secret);
         keys.extend(STANDARD.decode(encoded));
-        Self {
+        let api = match config.mode {
+            BillingMode::Sandbox => "https://sandbox-api.polar.sh",
+            BillingMode::Production => "https://api.polar.sh",
+        };
+        Ok(Self {
             keys,
             products: config.products.clone(),
-        }
+            api: config.api_url.clone().unwrap_or_else(|| api.to_owned()),
+            token: config.access_token.clone(),
+            http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(10))
+                .build()?,
+        })
     }
 
     /// The id of the delivery, once its signature and its age are checked.
@@ -167,6 +186,42 @@ impl BillingProvider for Polar {
             at,
             change,
         }))
+    }
+
+    fn checkout<'a>(
+        &'a self,
+        org: &'a str,
+        plan: Plan,
+        success_url: &'a str,
+    ) -> Pending<'a, Checkout> {
+        Box::pin(async move {
+            let product = match plan {
+                Plan::Free => return Err(AppError::BadRequest("the free plan is not sold")),
+                Plan::Pro => &self.products.pro,
+                Plan::Team => &self.products.team,
+            };
+            if self.token.expose().is_empty() || product.is_empty() {
+                return Err(AppError::Unavailable("checkout"));
+            }
+            let failed = |e: reqwest::Error| AppError::Internal(format!("Polar checkout: {e}"));
+            self.http
+                .post(format!("{}/v1/checkouts/", self.api))
+                .bearer_auth(self.token.expose())
+                .header("Polar-Version", API_VERSION)
+                .json(&json!({
+                    "products": [product],
+                    // Copied to the subscription, where the webhook reads it.
+                    "metadata": { "org_id": org },
+                    "success_url": success_url,
+                }))
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+                .map_err(failed)?
+                .json()
+                .await
+                .map_err(failed)
+        })
     }
 }
 

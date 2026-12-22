@@ -50,8 +50,8 @@ loaded_workspaces = 32
 #: role = "developer"
 
 # "polar" also reads POLAR_PRODUCT_ID_PRO and POLAR_PRODUCT_ID_TEAM from the
-# environment. "mock" is for tests. "paddle" and "lemonsqueezy" answer 501 for now.
-# mode is "sandbox" or "production": the secret and the ids must come from the same one.
+# environment, and POLAR_ACCESS_TOKEN to create checkouts. "mock" is for tests. "paddle" and "lemonsqueezy" answer 501 for now.
+# mode is "sandbox" or "production": the secret, the token and the ids must come from the same one.
 #: [billing]
 #: provider = "polar"
 #: mode = "sandbox"

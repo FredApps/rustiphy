@@ -22,6 +22,8 @@ pub enum AppError {
     #[error("{0}")]
     Invalid(String),
     #[error("{0}")]
+    BadRequest(&'static str),
+    #[error("{0}")]
     Conflict(&'static str),
     #[error(transparent)]
     Quota(#[from] QuotaError),
@@ -33,6 +35,9 @@ pub enum AppError {
     RateLimited(u64),
     #[error("{0} is not implemented on this server")]
     NotImplemented(&'static str),
+    /// The operator has not set it up.
+    #[error("{0} is not configured on this server")]
+    Unavailable(&'static str),
     #[error("internal error")]
     Internal(String),
 }
@@ -53,12 +58,14 @@ impl AppError {
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Exists(_) => (StatusCode::CONFLICT, "already_exists"),
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
+            Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             Self::Quota(_) => (StatusCode::FORBIDDEN, "quota_exceeded"),
             Self::PlanRequired => (StatusCode::FORBIDDEN, "plan_required"),
             Self::Suspended => (StatusCode::FORBIDDEN, "suspended"),
             Self::RateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Self::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "not_implemented"),
+            Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }

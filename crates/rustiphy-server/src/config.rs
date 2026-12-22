@@ -17,6 +17,7 @@ const MASTER_KEY: &str = "RUSTIPHY_MASTER_KEY";
 const ADMIN_TOKEN: &str = "RUSTIPHY_ADMIN_TOKEN";
 const POLAR_PRODUCT_PRO: &str = "POLAR_PRODUCT_ID_PRO";
 const POLAR_PRODUCT_TEAM: &str = "POLAR_PRODUCT_ID_TEAM";
+const POLAR_ACCESS_TOKEN: &str = "POLAR_ACCESS_TOKEN";
 /// Secrets shorter than this can be guessed.
 const MIN_SECRET: usize = 32;
 
@@ -144,8 +145,8 @@ pub struct DomainRule {
 #[serde(deny_unknown_fields)]
 pub struct BillingConfig {
     pub provider: String,
-    /// Shown in the logs. What selects the environment is the secret and the
-    /// product ids, which are different in the sandbox.
+    /// Selects the API checkouts are created with. The secret, the token and
+    /// the product ids must come from the same environment.
     #[serde(default)]
     pub mode: BillingMode,
     pub webhook_secret_env: String,
@@ -154,6 +155,12 @@ pub struct BillingConfig {
     /// Read from the environment for `polar` only.
     #[serde(skip)]
     pub products: Products,
+    /// Creates checkouts at Polar. Empty when it is not set: webhooks still work.
+    #[serde(skip)]
+    pub access_token: Secret,
+    /// Stands in for the API of the provider in tests.
+    #[serde(skip)]
+    pub api_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -239,6 +246,7 @@ impl Config {
                     pro: id(POLAR_PRODUCT_PRO)?,
                     team: id(POLAR_PRODUCT_TEAM)?,
                 };
+                billing.access_token = optional(POLAR_ACCESS_TOKEN)?;
                 ensure!(
                     billing.products.pro != billing.products.team,
                     "{POLAR_PRODUCT_PRO} and {POLAR_PRODUCT_TEAM} are the same product"
@@ -306,6 +314,15 @@ fn secret(name: &str) -> Result<Secret> {
     let value = value.trim().to_owned();
     ensure!(!value.is_empty(), "{name} is empty");
     Ok(Secret(value))
+}
+
+/// Empty when neither `NAME` nor `NAME_FILE` is set.
+fn optional(name: &str) -> Result<Secret> {
+    let is_set = |name: &str| std::env::var(name).is_ok_and(|v| !v.trim().is_empty());
+    if is_set(name) || is_set(&format!("{name}_FILE")) {
+        return secret(name);
+    }
+    Ok(Secret::default())
 }
 
 fn strong(name: &str) -> Result<Secret> {

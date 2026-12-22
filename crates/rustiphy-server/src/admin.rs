@@ -23,6 +23,8 @@ use crate::{App, git, sync, webhook};
 
 const SESSION: &str = "rustiphy_session";
 const SSO_STATE: &str = "rustiphy_sso";
+/// The only page outside `/admin` that reads the session.
+const CHECKOUT: &str = "/api/billing/checkout";
 const SESSION_LIFE: Duration = Duration::from_secs(12 * 3600);
 const MAX_SESSIONS: usize = 10_000;
 /// How long a new secret waits for the page that shows it.
@@ -106,10 +108,10 @@ impl Sessions {
 }
 
 /// Someone signed in, with the rights they have now.
-struct User {
+pub struct User {
     /// `None` for the operator, who enters every organization.
-    org: Option<String>,
-    role: Role,
+    pub org: Option<String>,
+    pub role: Role,
     /// Name in the audit log.
     actor: String,
     csrf: String,
@@ -179,7 +181,7 @@ fn set_cookie(
     )])
 }
 
-fn user(app: &App, headers: &HeaderMap) -> Result<User, AppError> {
+pub fn user(app: &App, headers: &HeaderMap) -> Result<User, AppError> {
     let session = cookie(headers, SESSION)
         .and_then(|token| app.sessions.get(token))
         .ok_or(AppError::Unauthorized)?;
@@ -207,7 +209,7 @@ fn user(app: &App, headers: &HeaderMap) -> Result<User, AppError> {
 }
 
 /// Checks the hidden field every form of these pages carries.
-fn check_csrf(user: &User, fields: &Fields) -> Result<(), AppError> {
+pub fn check_csrf(user: &User, fields: &Fields) -> Result<(), AppError> {
     if fields.get("csrf").is_some_and(|t| same(t, &user.csrf)) {
         return Ok(());
     }
@@ -275,8 +277,9 @@ async fn login(
 
 fn signed_in(app: &App, who: Who) -> Response {
     let token = app.sessions.open(who);
-    let cookie = set_cookie(app, SESSION, &token, "/admin", SESSION_LIFE);
-    (cookie, Redirect::to("/admin")).into_response()
+    let cookie = |path| set_cookie(app, SESSION, &token, path, SESSION_LIFE);
+    let cookies = (cookie("/admin"), cookie(CHECKOUT));
+    (cookies, Redirect::to("/admin")).into_response()
 }
 
 async fn logout(
@@ -291,8 +294,8 @@ async fn logout(
         app.sessions
             .close(cookie(&headers, SESSION).unwrap_or_default());
     }
-    let gone = set_cookie(&app, SESSION, "", "/admin", Duration::ZERO);
-    (gone, to_login()).into_response()
+    let gone = |path| set_cookie(&app, SESSION, "", path, Duration::ZERO);
+    ((gone("/admin"), gone(CHECKOUT)), to_login()).into_response()
 }
 
 async fn sso_begin(State(app): State<Arc<App>>) -> Result<Response, AppError> {

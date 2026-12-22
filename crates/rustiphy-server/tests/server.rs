@@ -152,6 +152,14 @@ impl Test {
     async fn session(&self, r: &Response) -> Session {
         let set = r.headers()["set-cookie"].to_str().unwrap();
         assert!(set.contains("HttpOnly") && set.contains("SameSite=Lax") && set.contains("Secure"));
+        let paths: Vec<&str> = r
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .map(|c| between(c.to_str().unwrap(), "Path=", ";"))
+            .filter(|path| *path != "/auth")
+            .collect();
+        assert_eq!(paths, ["/admin", "/api/billing/checkout"]);
         let cookie = set.split(';').next().unwrap().to_owned();
         let mut session = Session {
             cookie,
@@ -941,6 +949,8 @@ async fn billing_events_are_signed_applied_once_and_suspend_cleanly() {
             webhook_secret_env: String::new(),
             webhook_secret: Secret::new(BILLING.to_owned()),
             products: Products::default(),
+            access_token: Secret::default(),
+            api_url: None,
         });
     })
     .await;
@@ -1025,6 +1035,9 @@ fn polar_config(secret: &str) -> BillingConfig {
             pro: "prod-pro".to_owned(),
             team: "prod-team".to_owned(),
         },
+        access_token: Secret::new("polar-token".to_owned()),
+        // Nothing listens there: a test that forgets its mock reaches no one.
+        api_url: Some("http://127.0.0.1:9".to_owned()),
     }
 }
 
@@ -1184,6 +1197,177 @@ async fn polar_subscriptions_change_plans_and_keep_the_data() {
         .await;
     assert!(!refused);
     t.stop().await;
+}
+
+/// Headers and bodies the stand-in for the API of Polar received.
+type Bought = Arc<Mutex<Vec<(HeaderMap, Value)>>>;
+
+/// Answers as Polar does, or refuses the token when `status` is an error.
+async fn polar_api(status: StatusCode) -> (String, Bought) {
+    let bought = Bought::default();
+    let create =
+        move |State(bought): State<Bought>, headers: HeaderMap, Json(body): Json<Value>| {
+            bought.lock().unwrap().push((headers, body));
+            async move {
+                let answer = json!({
+                    "id": "co-1",
+                    "url": "https://polar.test/co-1",
+                    "client_secret": "leak-me-not",
+                });
+                (status, Json(answer))
+            }
+        };
+    let router = Router::new()
+        .route("/v1/checkouts/", post(create))
+        .with_state(bought.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    (url, bought)
+}
+
+impl Test {
+    /// Asks for a checkout with a key, a session, or nothing.
+    async fn buy(&self, key: Option<&str>, s: Option<&Session>, body: Value) -> (u16, Value) {
+        let mut body = body;
+        let url = format!("{}/api/billing/checkout", self.base);
+        let mut request = self.http.post(url);
+        if let Some(key) = key {
+            request = request.bearer_auth(key);
+        }
+        if let Some(s) = s {
+            request = request.header("cookie", &s.cookie);
+            body["csrf"] = json!(s.csrf);
+        }
+        let r = request.json(&body).send().await.unwrap();
+        (r.status().as_u16(), r.json().await.unwrap())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn checkouts_carry_the_organization_of_who_asks() {
+    let (api, bought) = polar_api(StatusCode::CREATED).await;
+    let t = Test::start(|c| {
+        let mut billing = polar_config(BILLING);
+        billing.api_url = Some(api);
+        c.billing = Some(billing);
+        c.public_url = "https://api.example.test".to_owned();
+    })
+    .await;
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "pro", &[]).await;
+    t.org(&op, "globex", "free", &[]).await;
+    let admin = t.key(&op, "acme", &[("admin", "on")]).await;
+    let read = t.key(&op, "acme", &[("read", "on")]).await;
+    let manager = t.sign_in(&admin).await;
+    let want = |org: &str, plan: &str| json!({"org_id": org, "plan": plan});
+
+    // Refused before anything reaches Polar.
+    let nobody = Session {
+        cookie: "rustiphy_session=0".to_owned(),
+        csrf: op.csrf.clone(),
+    };
+    let forged = Session {
+        cookie: op.cookie.clone(),
+        csrf: "0".to_owned(),
+    };
+    for (key, session, body, expected) in [
+        (None, None, want("acme", "pro"), 401),
+        (Some("rsk_wrong"), None, want("acme", "pro"), 401),
+        (None, Some(&nobody), want("acme", "pro"), 401),
+        (None, Some(&forged), want("acme", "pro"), 403),
+        // An admin of the organization is not its owner.
+        (None, Some(&manager), want("acme", "pro"), 403),
+        (Some(read.as_str()), None, want("acme", "pro"), 403),
+        // Another organization, real or not, gets the same answer.
+        (Some(admin.as_str()), None, want("globex", "pro"), 403),
+        (Some(admin.as_str()), None, want("nobody", "pro"), 403),
+        (Some(admin.as_str()), None, want("acme", "free"), 400),
+        (Some(admin.as_str()), None, want("acme", "Pro"), 400),
+        (Some(admin.as_str()), None, want("acme", "prod-pro"), 400),
+        (Some(admin.as_str()), None, json!({"org_id": "acme"}), 400),
+        (Some(admin.as_str()), None, json!({"plan": "pro"}), 400),
+        (Some(admin.as_str()), None, json!([]), 400),
+        (None, Some(&op), want("nobody", "pro"), 404),
+    ] {
+        let (status, answer) = t.buy(key, session, body.clone()).await;
+        assert_eq!(status, expected, "{body}: {answer}");
+    }
+    let r = t.http.post(format!("{}/api/billing/checkout", t.base));
+    let r = r.send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert!(bought.lock().unwrap().is_empty());
+
+    // What the caller adds is not passed on.
+    let mut asked = want("acme", "team");
+    asked["success_url"] = json!("https://evil.test");
+    let (status, answer) = t.buy(Some(&admin), None, asked).await;
+    let expected = json!({"checkout_id": "co-1", "url": "https://polar.test/co-1"});
+    assert_eq!((status, answer), (200, expected));
+    // The operator buys for a free organization.
+    let (status, _) = t.buy(None, Some(&op), want("globex", "pro")).await;
+    assert_eq!(status, 200);
+    // A downgraded organization can still pay, with the key it has left.
+    t.act(&op, "acme", "set-plan", &[("plan", "free")]).await;
+    let (status, _) = t.buy(Some(&admin), None, want("acme", "pro")).await;
+    assert_eq!(status, 200);
+    {
+        let bought = bought.lock().unwrap();
+        let sent = |org: &str, product: &str| {
+            json!({
+                "products": [product],
+                "metadata": { "org_id": org },
+                "success_url":
+                    "https://api.example.test/billing/success?checkout_id={CHECKOUT_ID}",
+            })
+        };
+        let bodies: Vec<&Value> = bought.iter().map(|(_, body)| body).collect();
+        assert_eq!(
+            bodies,
+            [
+                &sent("acme", "prod-team"),
+                &sent("globex", "prod-pro"),
+                &sent("acme", "prod-pro")
+            ]
+        );
+        let headers = &bought[0].0;
+        assert_eq!(headers["authorization"], "Bearer polar-token");
+        assert_eq!(headers["polar-version"], "2026-10");
+    }
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn checkouts_fail_without_details() {
+    let (refusing, _) = polar_api(StatusCode::UNAUTHORIZED).await;
+    let without = |change: fn(&mut BillingConfig)| {
+        let mut billing = polar_config(BILLING);
+        change(&mut billing);
+        Some(billing)
+    };
+    let mut refused = polar_config(BILLING);
+    refused.api_url = Some(refusing);
+    for (billing, expected) in [
+        (None, 503),
+        (without(|b| b.provider = "mock".to_owned()), 503),
+        (without(|b| b.access_token = Secret::default()), 503),
+        (without(|b| b.products.pro.clear()), 503),
+        // Unreachable, then refusing the token.
+        (without(|_| {}), 500),
+        (Some(refused), 500),
+    ] {
+        let t = Test::start(|c| c.billing = billing).await;
+        let op = t.sign_in(OPERATOR).await;
+        t.org(&op, "acme", "free", &[]).await;
+        let body = json!({"org_id": "acme", "plan": "pro"});
+        let (status, answer) = t.buy(None, Some(&op), body).await;
+        assert_eq!(status, expected, "{answer}");
+        let answer = answer.to_string().to_lowercase();
+        for detail in ["polar", "token", "127.0.0.1", "leak"] {
+            assert!(!answer.contains(detail), "{answer}");
+        }
+        t.stop().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

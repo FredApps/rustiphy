@@ -18,7 +18,8 @@ use serde_json::{Value, json};
 use crate::error::AppError;
 use crate::limit::client_id;
 use crate::mcp::{Call, McpService};
-use crate::tenant::{ApiKey, GitHost, Org, Permission, RepoKey};
+use crate::plan::Plan;
+use crate::tenant::{ApiKey, GitHost, Org, Permission, RepoKey, Role};
 use crate::{App, admin, mcp, sync, webhook};
 
 /// Forms and small JSON bodies.
@@ -43,6 +44,7 @@ pub fn router(app: &Arc<App>) -> Router {
     Router::new()
         .route("/api/status", get(status))
         .route("/api/sync/{workspace}/{repo}", post(start_sync))
+        .route("/api/billing/checkout", post(start_checkout))
         .route("/billing/success", get(checkout_done))
         .route("/billing/cancel", get(checkout_left))
         .merge(admin::router())
@@ -151,12 +153,13 @@ pub fn authenticate(app: &App, client: &Client, token: &str) -> Result<ApiKey, A
     found
 }
 
-fn authorize(
+/// The key of a request, known to hold a permission.
+fn permitted(
     app: &App,
     client: &Client,
     headers: &HeaderMap,
     permission: Permission,
-) -> Result<Access, AppError> {
+) -> Result<ApiKey, AppError> {
     let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -172,6 +175,16 @@ fn authorize(
             Permission::Admin => "this key does not have the admin permission",
         }));
     }
+    Ok(key)
+}
+
+fn authorize(
+    app: &App,
+    client: &Client,
+    headers: &HeaderMap,
+    permission: Permission,
+) -> Result<Access, AppError> {
+    let key = permitted(app, client, headers, permission)?;
     let org = app.store.org(&key.org)?;
     org.check_service(app.config.edition)?;
     Ok(Access { key, org })
@@ -312,6 +325,61 @@ fn push(
         app.failures.take(&client.0)?;
     }
     Ok((StatusCode::ACCEPTED, Json(done?)))
+}
+
+/// Opens a payment page for an organization, on behalf of its owner, the
+/// operator or an admin key. Free and suspended organizations are the ones that
+/// pay, so the state of the service is not checked.
+async fn start_checkout(
+    State(app): State<Arc<App>>,
+    Extension(client): Extension<Client>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, AppError> {
+    let (own, user) = if headers.contains_key(header::AUTHORIZATION) {
+        let key = permitted(&app, &client, &headers, Permission::Admin)?;
+        (Some(key.org), None)
+    } else {
+        let user = admin::user(&app, &headers)?;
+        if user.role < Role::Owner {
+            return Err(AppError::Forbidden("only an owner buys a plan"));
+        }
+        (user.org.clone(), Some(user))
+    };
+    let fields: HashMap<String, String> = serde_json::from_slice(&body)
+        .map_err(|_| AppError::BadRequest("send a JSON object with org_id and plan as texts"))?;
+    if let Some(user) = &user {
+        admin::check_csrf(user, &fields)?;
+    }
+    let org = fields
+        .get("org_id")
+        .ok_or(AppError::BadRequest("org_id is missing"))?;
+    // The same answer whether the other organization exists or not.
+    if own.is_some_and(|own| own != *org) {
+        return Err(AppError::Forbidden("this organization is not yours"));
+    }
+    let plan = fields
+        .get("plan")
+        .and_then(|p| Plan::parse(p))
+        .filter(|p| *p != Plan::Free)
+        .ok_or(AppError::BadRequest("plan must be pro or team"))?;
+    let org = app.store.org(org)?.slug;
+    let provider = app
+        .billing
+        .as_ref()
+        .ok_or(AppError::Unavailable("checkout"))?;
+    let success_url = format!(
+        "{}/billing/success?checkout_id={{CHECKOUT_ID}}",
+        app.config.public_url
+    );
+    let checkout = provider.checkout(&org, plan, &success_url).await?;
+    crate::log(
+        "billing",
+        json!({ "provider": provider.name(), "org": org, "plan": plan, "checkout": checkout.id }),
+    );
+    Ok(Json(
+        json!({ "checkout_id": checkout.id, "url": checkout.url }),
+    ))
 }
 
 /// Where Polar sends the buyer back. Anyone can open this address: it changes
