@@ -1,20 +1,24 @@
 # Public site
 
-`site/` is the page of `rustiphy.xyz`: three static files, `index.html`, `style.css` and `_headers` (response headers for Cloudflare Pages). No build step, no JavaScript, no external resource. Preview it by opening `site/index.html`.
+`site/` is the page of `rustiphy.xyz`: three static files, `index.html`, `style.css` and `_headers` (response headers, for Cloudflare Pages; `site-docker/nginx.conf` repeats them, so change both together). No build step, no JavaScript, no external resource. Preview it by opening `site/index.html`.
 
 Prices and limits repeat `crates/rustiphy-server/src/plan.rs`: change both together. The slice shown at the top is a captured answer of `rustiphy query`, and the measurements are those of the README.
 
 ## Publish
 
-No host is configured in this repository. The last step is manual:
+The page is self-hosted: a non-root Nginx container (`rustiphy-site`, built from `site-docker/`) on the Linux server, reached through the existing Cloudflare Tunnel `rustiphy-tunnel`. Cloudflare Pages is not used. The container publishes no host port and joins the Docker network `rustiphy-test_default`.
 
-1. Push `main` first: the page installs the CLI from GitHub and says the server can be self-hosted.
-2. In Cloudflare, open Workers & Pages, create a Pages project with Direct Upload, and upload the content of `site/`.
-3. In the project, open Custom domains and add `rustiphy.xyz`. Do not touch `api.rustiphy.xyz`, which stays on the tunnel.
-4. Leave Web Analytics off: the footer says there are no trackers.
-5. Check that `https://rustiphy.xyz` answers: the pages buyers return to after a checkout link to it.
+The tunnel is managed from the Cloudflare dashboard. In Zero Trust, the public hostname `rustiphy.xyz` points to `http://rustiphy-site:8080`. Do not touch `api.rustiphy.xyz`. Leave Web Analytics off: the footer says there are no trackers.
 
-Direct Upload does not follow the repository: upload `site/` again after each change.
+After editing `site/`, from the repository root:
+
+```sh
+ssh kiwwy@100.81.57.39 'mkdir -p rustiphy-site'
+scp -r site site-docker kiwwy@100.81.57.39:rustiphy-site/
+ssh kiwwy@100.81.57.39 'cd rustiphy-site && docker compose -f site-docker/compose.site.yml up -d --build'
+```
+
+A new file in `site/` must also be added to `site-docker/Dockerfile` and `site-docker/Dockerfile.dockerignore`, or it is not published.
 
 ## Early access
 
