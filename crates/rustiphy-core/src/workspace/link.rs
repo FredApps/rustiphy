@@ -228,7 +228,10 @@ impl<'r> Linker<'r> {
         let base = format!("{}::{qualified}", id_path(&parent));
         let mut id = base.clone();
         let mut n = 1;
-        while self.out.extras.contains_key(&id) {
+        // With `lang-config` the index holds the top-level keys of these files.
+        let local = format!("{rel}#{qualified}");
+        let indexed = self.repos[repo].graph.index_of(&local).is_some();
+        while self.out.extras.contains_key(&id) || n == 1 && indexed {
             n += 1;
             id = format!("{base}~{n}");
         }

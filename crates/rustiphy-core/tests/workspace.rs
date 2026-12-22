@@ -93,6 +93,15 @@ fn copy_demo(to: &Path) {
     }
 }
 
+#[test]
+fn a_schema_never_takes_the_id_of_an_indexed_key() {
+    let spec =
+        "openapi: 3.0.0\npaths: {}\ncomponents:\n  schemas:\n    paths:\n      type: object\n";
+    let dir = workspace(&[("api/spec.yaml", spec)]);
+    let joined = open(dir.path()).federate().graph;
+    assert_eq!(joined.nodes_by_id().count(), joined.graph().node_count());
+}
+
 /// Every link of the demo, checked by hand. The decoys in it (another host, a
 /// path two services answer, a type that only shares a name) must stay out.
 #[test]
@@ -127,9 +136,11 @@ fn incremental_builds_match_cold_ones() {
     fs::remove_file(root.join("web/src/api/invoices.ts")).unwrap();
 
     let (ws, report) = Workspace::open(WorkspaceConfig::load(root).unwrap()).unwrap();
+    // The contract is a YAML file, which the index only holds with `lang-config`.
+    let yaml = usize::from(cfg!(feature = "lang-config"));
     assert_eq!(
         report.changed,
-        [0, 1, 0, 1, 1],
+        [yaml, 1, 0, 1, 1],
         "only edited files are parsed"
     );
     let warm = (links(&ws), dump(&ws.federate().graph));
