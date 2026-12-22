@@ -1,0 +1,334 @@
+//! Routes, authorization and what every request goes through.
+
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::body::{Body, Bytes};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get, post};
+use axum::{Extension, Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::error::AppError;
+use crate::limit::client_id;
+use crate::mcp::{Call, McpService};
+use crate::tenant::{ApiKey, GitHost, Org, Permission, RepoKey};
+use crate::{App, admin, mcp, sync, webhook};
+
+/// Forms and small JSON bodies.
+const MAX_FORM_BYTES: usize = 64 * 1024;
+
+/// Address the limits of a request count against.
+#[derive(Clone)]
+pub struct Client(pub String);
+
+pub fn router(app: &Arc<App>) -> Router {
+    let webhooks = Router::new()
+        .route("/webhooks/github", post(github))
+        .route("/webhooks/gitlab", post(gitlab))
+        .route("/webhooks/billing/{provider}", post(billing))
+        .layer(DefaultBodyLimit::max(app.config.max_webhook_bytes));
+    let mcp = Router::new()
+        .route("/mcp", any(mcp_default))
+        .route("/mcp/{workspace}", any(mcp_named))
+        .layer(Extension(mcp::service(app)));
+    Router::new()
+        .route("/api/status", get(status))
+        .route("/api/sync/{workspace}/{repo}", post(start_sync))
+        .merge(admin::router())
+        .layer(DefaultBodyLimit::max(MAX_FORM_BYTES))
+        .merge(webhooks)
+        .merge(mcp)
+        .layer(from_fn_with_state(app.clone(), guard))
+        // Probes are outside the limits and the log.
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/readyz", get(ready))
+        .with_state(app.clone())
+}
+
+async fn ready(State(app): State<Arc<App>>) -> (StatusCode, &'static str) {
+    if app.stop.is_cancelled() || !app.store.is_ready() {
+        return (StatusCode::SERVICE_UNAVAILABLE, "not ready");
+    }
+    (StatusCode::OK, "ready")
+}
+
+/// Limits, logs and hardens every request.
+async fn guard(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let started = Instant::now();
+    let forwarded = request
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse().ok())
+        .filter(|_| app.config.trust_proxy);
+    let client = client_id(forwarded.unwrap_or(peer.ip()));
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
+    request.extensions_mut().insert(Client(client.clone()));
+    let mut response = match app.per_client.take(&client) {
+        Ok(()) => next.run(request).await,
+        Err(e) => e.into_response(),
+    };
+    let headers = response.headers_mut();
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    // The query string is left out: it can hold sign-in codes.
+    crate::log(
+        "http",
+        json!({
+            "method": method.as_str(),
+            "path": path,
+            "status": response.status().as_u16(),
+            "ms": started.elapsed().as_millis() as u64,
+            "client": client,
+        }),
+    );
+    response
+}
+
+/// A key and its organization, once the key is known to hold a permission.
+pub struct Access {
+    pub key: ApiKey,
+    pub org: Org,
+}
+
+impl Access {
+    fn visible(&self, workspace: &str) -> BTreeSet<String> {
+        let ws = self.org.workspaces.get(workspace);
+        ws.into_iter()
+            .flat_map(|w| w.repos.keys())
+            .filter(|r| self.key.sees(workspace, r))
+            .cloned()
+            .collect()
+    }
+
+    /// Workspaces holding something the key sees.
+    fn workspaces(&self) -> impl Iterator<Item = &String> {
+        self.org
+            .workspaces
+            .keys()
+            .filter(|w| !self.visible(w).is_empty())
+    }
+}
+
+/// The key behind a token. Failures are counted per client.
+pub fn authenticate(app: &App, client: &Client, token: &str) -> Result<ApiKey, AppError> {
+    let found = app.store.authenticate(token);
+    if matches!(found, Err(AppError::Unauthorized)) {
+        app.failures.take(&client.0)?;
+    }
+    found
+}
+
+fn authorize(
+    app: &App,
+    client: &Client,
+    headers: &HeaderMap,
+    permission: Permission,
+) -> Result<Access, AppError> {
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map_or("", |(_, token)| token.trim());
+    let key = authenticate(app, client, token)?;
+    app.per_key.take(&key.id)?;
+    if !key.grant.permissions.contains(&permission) {
+        return Err(AppError::Forbidden(match permission {
+            Permission::Read => "this key does not have the read permission",
+            Permission::Sync => "this key does not have the sync permission",
+            Permission::Admin => "this key does not have the admin permission",
+        }));
+    }
+    let org = app.store.org(&key.org)?;
+    org.check_service(app.config.edition)?;
+    Ok(Access { key, org })
+}
+
+async fn mcp_default(
+    State(app): State<Arc<App>>,
+    Extension(client): Extension<Client>,
+    Extension(service): Extension<McpService>,
+    request: Request,
+) -> Result<Response, AppError> {
+    let access = authorize(&app, &client, request.headers(), Permission::Read)?;
+    let mut all = access.workspaces();
+    let workspace = match (all.next(), all.next()) {
+        (Some(one), None) => one.clone(),
+        (None, _) => return Err(AppError::NotFound("workspace")),
+        _ => {
+            return Err(AppError::invalid(
+                "this key opens several workspaces: use /mcp/{workspace}",
+            ));
+        }
+    };
+    drop(all);
+    call_mcp(&app, &service, &access, &workspace, request).await
+}
+
+async fn mcp_named(
+    State(app): State<Arc<App>>,
+    Extension(client): Extension<Client>,
+    Extension(service): Extension<McpService>,
+    Path(workspace): Path<String>,
+    request: Request,
+) -> Result<Response, AppError> {
+    let access = authorize(&app, &client, request.headers(), Permission::Read)?;
+    call_mcp(&app, &service, &access, &workspace, request).await
+}
+
+async fn call_mcp(
+    app: &App,
+    service: &McpService,
+    access: &Access,
+    workspace: &str,
+    mut request: Request,
+) -> Result<Response, AppError> {
+    let visible = access.visible(workspace);
+    if visible.is_empty() {
+        return Err(AppError::NotFound("workspace"));
+    }
+    let view = app.views.get(&access.org, workspace, visible).await?;
+    request.extensions_mut().insert(Call {
+        org: access.org.slug.clone(),
+        key_id: access.key.id.clone(),
+        view,
+    });
+    Ok(service.handle(request).await.map(Body::new))
+}
+
+async fn status(
+    State(app): State<Arc<App>>,
+    Extension(client): Extension<Client>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, AppError> {
+    let access = authorize(&app, &client, &headers, Permission::Read)?;
+    let workspaces: Vec<Value> = access
+        .workspaces()
+        .map(|name| {
+            let repos: Vec<Value> = access.org.workspaces[name]
+                .repos
+                .iter()
+                .filter(|(id, _)| access.key.sees(name, id))
+                .map(|(id, r)| json!({ "name": id, "branch": r.branch, "sync": r.sync }))
+                .collect();
+            json!({ "name": name, "repos": repos })
+        })
+        .collect();
+    Ok(Json(json!({
+        "org": access.org.slug,
+        "plan": access.org.plan,
+        "workspaces": workspaces,
+    })))
+}
+
+async fn start_sync(
+    State(app): State<Arc<App>>,
+    Extension(client): Extension<Client>,
+    Path((workspace, repo)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<Value>), AppError> {
+    let access = authorize(&app, &client, &headers, Permission::Sync)?;
+    if !access.key.sees(&workspace, &repo) {
+        return Err(AppError::NotFound("repository"));
+    }
+    let key = RepoKey {
+        org: access.org.slug,
+        workspace,
+        repo,
+    };
+    let new = sync::enqueue(&app, key, &format!("key {}", access.key.id))?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "queued": new }))))
+}
+
+#[derive(Deserialize)]
+struct Hook {
+    #[serde(default)]
+    id: String,
+}
+
+async fn github(
+    app: State<Arc<App>>,
+    client: Extension<Client>,
+    hook: Query<Hook>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), AppError> {
+    push(&app, &client, GitHost::Github, &hook.id, &headers, &body)
+}
+
+async fn gitlab(
+    app: State<Arc<App>>,
+    client: Extension<Client>,
+    hook: Query<Hook>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), AppError> {
+    push(&app, &client, GitHost::Gitlab, &hook.id, &headers, &body)
+}
+
+fn push(
+    app: &Arc<App>,
+    client: &Client,
+    host: GitHost,
+    id: &str,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<(StatusCode, Json<Value>), AppError> {
+    let done = webhook::receive(app, host, id, headers, body);
+    if matches!(done, Err(AppError::Unauthorized)) {
+        app.failures.take(&client.0)?;
+    }
+    Ok((StatusCode::ACCEPTED, Json(done?)))
+}
+
+async fn billing(
+    State(app): State<Arc<App>>,
+    Extension(client): Extension<Client>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, AppError> {
+    let provider = app
+        .billing
+        .as_ref()
+        .filter(|p| p.name() == name)
+        .ok_or(AppError::NotFound("billing provider"))?;
+    let event = provider.event(&headers, &body);
+    if matches!(event, Err(AppError::Unauthorized)) {
+        app.failures.take(&client.0)?;
+    }
+    let Some(event) = event? else {
+        return Ok(Json(json!({ "outcome": "ignored" })));
+    };
+    let outcome = app.store.apply_billing(provider.name(), &event)?;
+    let outcome = format!("{outcome:?}").to_lowercase();
+    crate::log(
+        "billing",
+        json!({ "provider": name, "org": event.org, "outcome": outcome }),
+    );
+    Ok(Json(json!({ "outcome": outcome })))
+}

@@ -8,10 +8,9 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use clap::Subcommand;
 use rustiphy_compact::SliceQuery;
-use rustiphy_compact::dsl::Summaries;
-use rustiphy_core::workspace::{FILE_NAME, global_id, is_repo_id};
-use rustiphy_core::{CodeGraph, CoreError, GraphStore, Workspace, WorkspaceConfig};
-use rustiphy_llm::cached_summaries;
+use rustiphy_core::workspace::{FILE_NAME, is_repo_id};
+use rustiphy_core::{CoreError, GraphStore, Workspace, WorkspaceConfig};
+use rustiphy_server::tools::View;
 
 use crate::QueryArgs;
 use crate::index::{repo_name, repo_root};
@@ -70,13 +69,13 @@ pub fn run(command: Command) -> Result<()> {
         Command::Status { path } => status(&path),
         Command::Query { query, path } => {
             let ws = open(WorkspaceConfig::load(&path)?)?;
-            let (graph, summaries) = federate(&ws);
+            let view = View::of_workspace(&ws);
             let query = SliceQuery {
-                repo: ws.config.name().to_owned(),
-                summaries,
+                repo: view.name,
+                summaries: view.summaries,
                 ..query.into()
             };
-            crate::print_slice(&graph, &query)
+            crate::print_slice(&view.graph, &query)
         }
     }
 }
@@ -96,32 +95,6 @@ fn warn(config: &WorkspaceConfig) {
     for w in Workspace::branch_warnings(config) {
         eprintln!("[workspace] warning: {w}");
     }
-}
-
-/// The joined graph, with the summaries of each repository under global ids.
-pub fn federate(ws: &Workspace) -> (CodeGraph, Summaries) {
-    let joined = ws.federate();
-    let mut all = Summaries::default();
-    for (repo, offset) in ws.repos.iter().zip(&joined.community_offsets) {
-        let own = match cached_summaries(&repo.graph, &repo.store) {
-            Ok(own) => own,
-            Err(e) => {
-                eprintln!("[workspace] {}: cannot read summaries: {e}", repo.id);
-                continue;
-            }
-        };
-        all.nodes
-            .extend(own.nodes.into_iter().filter_map(|(id, text)| {
-                let ix = repo.graph.index_of(&id)?;
-                Some((global_id(&repo.id, &repo.graph.graph()[ix]), text))
-            }));
-        all.communities.extend(
-            own.communities
-                .into_iter()
-                .map(|(c, text)| (c + offset, text)),
-        );
-    }
-    (joined.graph, all)
 }
 
 /// Applies a watcher batch, or re-checks everything. True when the graph moved.

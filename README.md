@@ -232,6 +232,30 @@ Limits:
 
 Measurements are in [docs/WORKSPACE_BENCHMARKS.md](docs/WORKSPACE_BENCHMARKS.md).
 
+## Server
+
+`rustiphy serve` hosts workspaces for several users over authenticated MCP (Streamable HTTP, stateless). The local CLI and the stdio MCP server stay free, offline, without an account, and are unchanged.
+
+```sh
+cp .env.example .env && chmod 600 .env   # set both secrets: openssl rand -hex 32
+docker compose up -d --build
+curl 127.0.0.1:7850/healthz
+```
+
+Create an organization, a repository and an API key at `/admin`, then point the client at the server:
+
+```json
+{"mcpServers": {"rustiphy": {"type": "http", "url": "https://host/mcp", "headers": {"Authorization": "Bearer rsk_..."}}}}
+```
+
+| Plan | EUR per month | Members | Repositories, workspaces, API keys, webhooks (each) | Hosted queries |
+| --- | --- | --- | --- | --- |
+| free | 0 | 1 | 1 repository, 1 workspace, no key or webhook | no |
+| pro | 10 | 10 | 10 | yes |
+| team | 50 | 100 | 30 | yes |
+
+The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_DEPLOY.md](docs/SERVER_DEPLOY.md).
+
 ## Index and performance
 
 - The index lives in `.rustiphy/index.redb`. Files are re-read only when their size or

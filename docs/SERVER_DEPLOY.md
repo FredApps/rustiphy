@@ -1,0 +1,285 @@
+# Deploying the rustiphy server
+
+## 1. What it is
+
+`rustiphy serve` hosts multi-repository workspaces for several organizations. It clones the repositories with `git`, indexes them, re-syncs them on push webhooks, and serves the MCP tools over authenticated HTTP (Streamable HTTP, stateless). Admin pages are at `/admin`. The local CLI and the stdio MCP server do not use it and are unchanged.
+
+What is not finished:
+
+- Billing: only the `mock` provider works. `polar`, `paddle` and `lemonsqueezy` are skeletons that answer 501.
+- SSO has been tested against a local mock identity provider only, not a real one.
+- One process on one node. There is no clustering or failover.
+- No TLS. A reverse proxy is required for any access from another machine.
+
+## 2. Install with Docker
+
+```sh
+cp .env.example .env
+chmod 600 .env
+openssl rand -hex 32   # value of RUSTIPHY_MASTER_KEY
+openssl rand -hex 32   # value of RUSTIPHY_ADMIN_TOKEN
+docker compose up -d --build
+curl 127.0.0.1:7850/healthz
+docker compose ps
+docker logs --tail 50 "$(docker compose ps -q rustiphy)"
+```
+
+Both secrets are required and need at least 32 characters. Every secret `NAME` can also be read from the file named by `NAME_FILE` (Docker secrets), which wins over `NAME`.
+
+The container runs as the non-root user uid 10001, with a read-only filesystem, no capabilities and a tmpfs on `/tmp`. All data is in the volume mounted on `/data`. Settings come from `deploy/server.toml`, mounted read-only: restart the container after editing it. Set `CARGO_BUILD_JOBS` in `.env` to limit the load of the build on a busy machine.
+
+## 3. Run without Docker
+
+`git` must be in `PATH`. Export `RUSTIPHY_MASTER_KEY` and `RUSTIPHY_ADMIN_TOKEN`, then:
+
+```sh
+rustiphy serve --config deploy/server.toml --data-dir /var/lib/rustiphy --host 127.0.0.1 --port 7850
+```
+
+Without options the server listens on `127.0.0.1:7850` and stores its data in `./rustiphy-data`.
+
+## 4. Reverse proxy and TLS
+
+- Keep the port on `127.0.0.1` (the compose default).
+- Set `public_url` to the `https` URL. Webhook and SSO callback URLs are built from it.
+- Set `trust_proxy = true` only behind a proxy that sets `X-Forwarded-For`. Without it, every client behind the proxy shares one address and its rate limits. With it and no proxy, anyone can forge the address.
+- Leave `secure_cookies = true`.
+
+nginx example:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name code.example.com;
+    ssl_certificate     /etc/ssl/code.example.com.pem;
+    ssl_certificate_key /etc/ssl/code.example.com.key;
+
+    client_max_body_size 5m;       # largest webhook body accepted
+    client_header_timeout 10s;
+
+    location / {
+        proxy_pass http://127.0.0.1:7850;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+```
+
+To open the admin pages of a server without TLS from another machine, use an SSH tunnel and browse to `http://localhost:7850/admin`:
+
+```sh
+ssh -L 7850:127.0.0.1:7850 host
+```
+
+## 5. First organization
+
+1. Sign in at `/admin` with the operator token (`RUSTIPHY_ADMIN_TOKEN`).
+2. Create an organization (name, owner email, plan).
+3. Add a workspace.
+4. Add a repository (name, remote, branch, `main` by default). A first sync starts if the plan includes syncs.
+5. Create an API key.
+
+Names are 1 to 64 lowercase letters, digits, `-` and `_`, starting with a letter or digit. Remotes must use `https`, point to a host of `allowed_git_hosts` (`github.com` and `gitlab.com` by default) and hold no credentials.
+
+For private repositories, declare a credential in `deploy/server.toml` and put the token in `.env`:
+
+```toml
+[[git_credential]]
+org = "acme"                      # one organization only
+host = "github.com"
+token_env = "ACME_GITHUB_TOKEN"
+# username = "x-access-token"     # default
+```
+
+Use a fine-grained, read-only token. A credential is used for its organization and host only.
+
+Members of an organization have a role: `readonly` sees its state, `developer` also starts syncs, `admin` also manages everything but owners, `owner` manages everything in it. Only the operator changes a plan or suspends an organization.
+
+## 6. API keys
+
+- Format: `rsk_<id>_<secret>`. Only a salted SHA-256 hash is stored, so the key is shown once.
+- Permissions: `read` (MCP queries and sync states), `sync` (start syncs), `admin` (sign in to the admin pages with the rights of an admin). None implies another.
+- Scope: all workspaces, one workspace, or some repositories of one workspace. Repositories out of scope are absent from the graph the key queries. An `admin` key cannot be scoped.
+- Expiry: optional, in days.
+- Rotate: replaces the key with one of the same rights and expiry. The old one stops at once.
+- Revoke: effective on the next request.
+
+Client setup with Claude Code:
+
+```sh
+claude mcp add --transport http rustiphy https://code.example.com/mcp --header "Authorization: Bearer rsk_..."
+```
+
+## 7. Endpoints
+
+| Endpoint | Method | Authorization |
+| --- | --- | --- |
+| `/healthz` | GET | none |
+| `/readyz` | GET | none; 503 when the store does not answer or the server is stopping |
+| `/mcp` | POST | key with `read`; the key must see exactly one workspace |
+| `/mcp/{workspace}` | POST | key with `read` |
+| `/api/status` | GET | key with `read` |
+| `/api/sync/{workspace}/{repo}` | POST | key with `sync` |
+| `/webhooks/github?id=` | POST | `X-Hub-Signature-256` |
+| `/webhooks/gitlab?id=` | POST | `X-Gitlab-Token` |
+| `/webhooks/billing/{provider}` | POST | provider signature |
+| `/admin` and below | GET, POST | session cookie from the operator token, an `admin` key or SSO; forms carry a CSRF token; `/admin/` redirects to `/admin` |
+| `/auth/oidc/login` | GET | none; 404 without SSO |
+| `/auth/oidc/callback` | GET | state cookie and authorization code |
+
+Keys are sent as `Authorization: Bearer rsk_...`. An organization on `free` (edition `cloud`) or suspended is refused on `/mcp`, `/api/status` and `/api/sync`.
+
+API errors are JSON: `{"error":{"code":"...","message":"..."}}`. `quota_exceeded` also carries `resource`, `used`, `limit` and `plan`. Admin pages show errors as HTML.
+
+| Code | Status |
+| --- | --- |
+| `unauthorized` | 401 |
+| `forbidden`, `quota_exceeded`, `plan_required`, `suspended` | 403 |
+| `not_found` | 404 |
+| `already_exists`, `conflict` | 409 |
+| `invalid` | 422 |
+| `rate_limited` (with `Retry-After`) | 429 |
+| `internal` | 500 |
+| `not_implemented` | 501 |
+
+A workspace with no synced repository answers `conflict`.
+
+Default limits, all settable in `server.toml`: 300 requests per minute per address, 120 per key, 256 KiB per MCP request and per answer, 5 MiB per webhook body.
+
+## 8. Webhooks
+
+On the organization page, add a webhook for `github` or `gitlab`. The page shows the payload URL and the secret; copy the secret then. It is derived from the master key and is not stored.
+
+- GitHub: repository settings, Webhooks, Add webhook. Payload URL as shown, content type `application/json`, the secret, `push` event only.
+- GitLab: project settings, Webhooks. URL as shown, the secret in "Secret token", "Push events" only.
+
+A push syncs the declared repositories whose remote and branch match. Other events and branch deletions are ignored. Accepted requests answer 202 with the queued repositories.
+
+One sync runs per repository at a time. Pushes that arrive while it waits are part of that sync; pushes during a run cause one more run. The server waits `sync_debounce_ms` (2 s) before starting and runs `parallel_syncs` (2) syncs at once. Syncs interrupted by a restart are queued again at start.
+
+Each sync is bounded, with these settings of `server.toml`:
+
+- `git_timeout_secs` (600): longest a single git command may run.
+- `git_clone_depth` (1): commits of history downloaded. The index only needs the last one; later syncs stay incremental.
+- `max_repo_mb` (1024): largest folder of one repository, with its history, files and index. It is checked while git runs, every half second, so a fast download can pass it briefly.
+
+A sync that passes a limit fails with the reason on the organization page. A failed first clone is deleted. A failed update deletes what it downloaded and keeps the previous version in service. When old history is what fills the folder, it is deleted and the sync tried once more.
+
+## 9. Plans and quotas
+
+| | free | pro | team |
+| --- | --- | --- | --- |
+| EUR per month | 0 | 10 | 50 |
+| Members | 1 | 10 | 100 |
+| Repositories | 1 | 10 | 30 |
+| Workspaces | 1 | 10 | 30 |
+| Active API keys | 0 | 10 | 30 |
+| Webhook integrations | 0 | 10 | 30 |
+| Hosted queries and syncs | no | yes | yes |
+
+- A `free` organization can declare a repository but cannot query or sync it on the server. The local CLI stays free.
+- After a downgrade, data is kept. New items over the limit and syncs are blocked until the organization is within the plan. Queries keep working on a paid plan.
+- Suspension keeps the data and stops queries and syncs.
+- `edition = "self-hosted-unlimited"` in `server.toml` removes every limit, for a private server. The default is `cloud`.
+
+## 10. Single sign-on (OIDC)
+
+```toml
+[oidc]
+issuer = "https://accounts.example.com"
+client_id = "rustiphy"
+client_secret_env = "RUSTIPHY_OIDC_SECRET"
+
+[[oidc.domain]]
+domain = "acme.com"
+org = "acme"
+role = "developer"
+```
+
+Declare `{public_url}/auth/oidc/callback` at the provider. The flow is authorization code with PKCE. The provider must send an email address with `email_verified` set to true. Its domain selects the organization. A first sign-in creates the member with the given role and takes a seat; it fails when no seat is left.
+
+Members can sign in only through SSO. Without SSO, give an administrator an `admin` API key.
+
+## 11. Billing
+
+```toml
+[billing]
+provider = "mock"
+webhook_secret_env = "RUSTIPHY_BILLING_SECRET"   # 32 characters or more
+```
+
+The `mock` provider is for tests and demonstrations. `POST /webhooks/billing/mock` with the header `X-Mock-Signature`, the hexadecimal HMAC-SHA256 of the raw body, and:
+
+```json
+{"id":"evt_1","org":"acme","at":1767225600,"status":"active","plan":"pro"}
+```
+
+`status` is `active` (needs `plan`), `payment_failed` (suspends) or `canceled` (moves to `free`). `at` is a Unix time in seconds. The answer gives an `outcome`: `applied`, `duplicate` (same `id` delivered again) or `stale` (older than the last applied event, ignored).
+
+```sh
+body='{"id":"evt_1","org":"acme","at":1767225600,"status":"active","plan":"pro"}'
+sig=$(printf %s "$body" | openssl dgst -sha256 -hmac "$RUSTIPHY_BILLING_SECRET" | awk '{print $NF}')
+curl -H "X-Mock-Signature: $sig" -d "$body" http://127.0.0.1:7850/webhooks/billing/mock
+```
+
+## 12. Backup and restore
+
+Only `/data/server.redb` (accounts, keys, plans, audit log) and the two secrets cannot be rebuilt. Clones and indexes under `/data/orgs` come back with a sync. Back up `.env` separately, in a safe place.
+
+Changing `RUSTIPHY_MASTER_KEY` changes every webhook secret: each webhook must then be updated at GitHub or GitLab.
+
+Compose prefixes the volume with the project name, by default the folder name. Check it with `docker volume ls`; the commands below assume `rustiphy_rustiphy-data`. Stop the container before copying the file.
+
+Backup:
+
+```sh
+docker compose stop
+docker run --rm -v rustiphy_rustiphy-data:/data:ro -v "$PWD":/backup debian:bookworm-slim \
+  install -m 600 /data/server.redb /backup/server.redb
+docker compose start
+```
+
+The copy belongs to root and only root can read it.
+
+Restore:
+
+```sh
+docker compose stop
+docker run --rm -v rustiphy_rustiphy-data:/data -v "$PWD":/backup debian:bookworm-slim \
+  install -o 10001 -g 10001 -m 600 /backup/server.redb /data/server.redb
+docker compose start
+```
+
+If `/data/orgs` was lost, sync every repository again after the restore. Until then the admin pages still show the last sync state.
+
+## 13. Security notes and limits
+
+- `git` runs without a shell, with hooks, submodules, symbolic links and HTTP redirects off, only against allowed hosts, and without the secrets of the server in its environment.
+- Logs are JSON lines on stderr. They hold no token, secret, query string or source code.
+- After 10 failed authentications per minute from one address, further failures answer 429. A valid credential is still accepted.
+- Admin sessions last 12 hours and are kept in memory: a restart signs everyone out.
+
+Known limits:
+
+- `max_repo_mb` applies to each repository, not to an organization or to the whole server. Watch the disk.
+- A source read during the few seconds of a checkout can show shifted lines.
+- "Tokens saved" is an estimate.
+
+## 14. Pilot checklist
+
+Manual:
+
+- [ ] TLS and proxy: `https://host/healthz` answers, port 7850 is not reachable from outside, the logs show real client addresses.
+- [ ] Real webhook: a push on GitHub or GitLab syncs the repository and the new code is found.
+- [ ] Keys: create one, query with it, revoke it, and check that the next request answers 401.
+- [ ] Quota: exceed a limit of the plan and check the `quota_exceeded` error.
+- [ ] Isolation: with two organizations, a key of one sees nothing of the other.
+- [ ] Backup and restore on a test copy.
+- [ ] Local single repository: `rustiphy build` and `rustiphy mcp` work without the server.
+
+Automated:
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+```

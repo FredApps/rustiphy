@@ -1,0 +1,40 @@
+[package]
+name = "rustiphy-server"
+description = "Authenticated multi-tenant MCP server over HTTP for rustiphy workspaces"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords = ["mcp", "code-graph", "server", "webhook", "agents"]
+categories = ["development-tools", "web-programming::http-server"]
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+petgraph.workspace = true
+redb.workspace = true
+reqwest = { workspace = true, features = ["form"] }
+rmcp = { workspace = true, features = ["transport-streamable-http-server"] }
+rustiphy-compact.workspace = true
+rustiphy-core.workspace = true
+rustiphy-llm.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "net", "process", "time"] }
+tokio-util.workspace = true
+toml_edit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

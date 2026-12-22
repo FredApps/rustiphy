@@ -8,6 +8,7 @@ mod view;
 mod watch;
 mod workspace;
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -16,6 +17,7 @@ use rustiphy_compact::dsl::Summaries;
 use rustiphy_compact::{SliceQuery, TraversalDirection, skeletonize_with, slice_subgraph};
 use rustiphy_core::scan::read_source;
 use rustiphy_core::{CodeGraph, LanguageRegistry};
+use rustiphy_server::config::{Config, Overrides};
 
 #[derive(Parser)]
 #[command(
@@ -55,6 +57,23 @@ enum Command {
         /// Serve every repository of this workspace [default: the one PATH belongs to].
         #[arg(long)]
         workspace: Option<PathBuf>,
+    },
+    /// Serve hosted workspaces to several users over authenticated HTTP.
+    ///
+    /// Needs RUSTIPHY_MASTER_KEY and RUSTIPHY_ADMIN_TOKEN, 32 characters or more each.
+    Serve {
+        /// Settings file, see deploy/server.toml.
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Address to listen on [default: 127.0.0.1].
+        #[arg(long)]
+        host: Option<IpAddr>,
+        /// Port to listen on, 0 picks a free one [default: 7850].
+        #[arg(long)]
+        port: Option<u16>,
+        /// Folder of the accounts, clones and indexes [default: rustiphy-data].
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
     },
     /// Index several local repositories and the links between them.
     Workspace {
@@ -154,13 +173,23 @@ impl From<Direction> for TraversalDirection {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     let command = Cli::parse().command;
+    let serves = matches!(command, Command::Serve { .. });
     // `cargo install` runs no post-install step: the first launch of a version does it.
-    if !matches!(command, Command::Setup) {
+    // A server has no agent to configure.
+    if !serves && !matches!(command, Command::Setup) {
         setup::auto();
     }
+    let mut runtime = if serves {
+        tokio::runtime::Builder::new_multi_thread()
+    } else {
+        tokio::runtime::Builder::new_current_thread()
+    };
+    runtime.enable_all().build()?.block_on(run(command))
+}
+
+async fn run(command: Command) -> Result<()> {
     match command {
         Command::Build {
             path,
@@ -169,6 +198,19 @@ async fn main() -> Result<()> {
         } => semantic::build(&path, semantic, &llm).await,
         Command::Enrich { path, llm } => semantic::enrich_index(&path, &llm).await,
         Command::Mcp { path, workspace } => mcp::run(&path, workspace.as_deref()).await,
+        Command::Serve {
+            config,
+            host,
+            port,
+            data_dir,
+        } => {
+            let over = Overrides {
+                host,
+                port,
+                data_dir,
+            };
+            rustiphy_server::run(Config::load(config.as_deref(), over)?).await
+        }
         Command::Workspace { command } => workspace::run(command),
         Command::View {
             path,

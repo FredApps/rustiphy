@@ -11,3 +11,6 @@ Thumbs.db
 
 .impeccable/review/
 .impeccable/questions/
+
+.env
+rustiphy-data/

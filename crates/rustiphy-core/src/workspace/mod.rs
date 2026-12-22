@@ -13,6 +13,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use petgraph::stable_graph::{NodeIndex, StableDiGraph};
 use rayon::prelude::*;
 use redb::{ReadableTable, TableDefinition, TableError};
 use serde::{Deserialize, Serialize};
@@ -460,6 +461,15 @@ impl Workspace {
         self.store.is_writable()
     }
 
+    /// Shrinks every store this process writes.
+    pub fn compact(&mut self) -> Result<(), CoreError> {
+        for repo in &mut self.repos {
+            repo.store.compact()?;
+        }
+        self.store.compact()?;
+        Ok(())
+    }
+
     /// Links between repositories, sorted.
     pub fn links(&self) -> impl Iterator<Item = CrossLink<'_>> {
         self.linked
@@ -593,14 +603,7 @@ impl Workspace {
                 };
                 placed.insert(ix, graph.add_foreign(node, repo.graph.lang_of(ix), label));
             }
-            for e in from.edge_indices() {
-                let ends = from.edge_endpoints(e).zip(from.edge_weight(e));
-                if let Some(((a, b), kind)) = ends {
-                    if let (Some(&a), Some(&b)) = (placed.get(&a), placed.get(&b)) {
-                        graph.connect(a, b, *kind);
-                    }
-                }
-            }
+            copy_edges(from, &placed, &mut graph);
             next = last + 1;
         }
         for extra in self.linked.extras.values() {
@@ -670,6 +673,45 @@ impl Workspace {
         let unresolved = store.meta("unresolved")?.unwrap_or_default();
         out.unresolved = serde_json::from_str(&unresolved).unwrap_or_default();
         Ok(Some(out))
+    }
+}
+
+/// The part of a federated graph that `repos` hold. Nodes of the other
+/// repositories are gone, with every edge that touches them.
+pub fn restrict(graph: &CodeGraph, repos: &BTreeSet<String>) -> CodeGraph {
+    let mut out = CodeGraph::default();
+    out.registry = graph.registry.clone();
+    let from = graph.graph();
+    let mut placed = HashMap::new();
+    for ix in graph.nodes_by_id() {
+        let n = &from[ix];
+        if !n
+            .path
+            .split_once(':')
+            .is_some_and(|(id, _)| repos.contains(id))
+        {
+            continue;
+        }
+        let label = graph.communities().get(&ix).copied().unwrap_or_default();
+        placed.insert(ix, out.add_foreign(n.clone(), graph.lang_of(ix), label));
+    }
+    copy_edges(from, &placed, &mut out);
+    out
+}
+
+/// Copies the edges whose two ends were placed in `to`.
+fn copy_edges(
+    from: &StableDiGraph<Node, EdgeKind>,
+    placed: &HashMap<NodeIndex, NodeIndex>,
+    to: &mut CodeGraph,
+) {
+    for e in from.edge_indices() {
+        let ends = from.edge_endpoints(e).zip(from.edge_weight(e));
+        if let Some(((a, b), kind)) = ends {
+            if let (Some(&a), Some(&b)) = (placed.get(&a), placed.get(&b)) {
+                to.connect(a, b, *kind);
+            }
+        }
     }
 }
 
