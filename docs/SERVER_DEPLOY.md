@@ -45,14 +45,14 @@ Without options the server listens on `127.0.0.1:7850` and stores its data in `.
 - Set `trust_proxy = true` only behind a proxy that sets `X-Forwarded-For`. Its last entry is the client address; `CF-Connecting-IP` is read when that header is missing. Without `trust_proxy`, every client behind the proxy shares one address and its rate limits. With it and no proxy, anyone can forge the address.
 - Leave `secure_cookies = true`.
 
-nginx example:
+nginx example (replace `api.rustiphy.xyz`, the address of the hosted service, by yours):
 
 ```nginx
 server {
     listen 443 ssl;
-    server_name code.example.com;
-    ssl_certificate     /etc/ssl/code.example.com.pem;
-    ssl_certificate_key /etc/ssl/code.example.com.key;
+    server_name api.rustiphy.xyz;
+    ssl_certificate     /etc/ssl/api.rustiphy.xyz.pem;
+    ssl_certificate_key /etc/ssl/api.rustiphy.xyz.key;
 
     client_max_body_size 5m;       # largest webhook body accepted
     client_header_timeout 10s;
@@ -64,7 +64,7 @@ server {
 }
 ```
 
-Cloudflare Tunnel: add a public hostname to the tunnel, with the service `http://127.0.0.1:7850` when `cloudflared` runs on the host or with `network_mode: host`. In a bridge network, `127.0.0.1` is the `cloudflared` container itself: attach it to the network of the server and use `http://rustiphy:7850`. Then set `public_url` to the `https` address and `trust_proxy = true`.
+Cloudflare Tunnel: add a public hostname to the tunnel, with the service `http://127.0.0.1:7850` when `cloudflared` runs on the host or with `network_mode: host`. In a bridge network, `127.0.0.1` is the `cloudflared` container itself: attach it to the network of the server and use `http://rustiphy:7850`. Then set `public_url` to the `https` address, `https://api.rustiphy.xyz` for the hosted service, and `trust_proxy = true`.
 
 To open the admin pages of a server without TLS from another machine, use an SSH tunnel and browse to `http://localhost:7850/admin`:
 
@@ -110,7 +110,7 @@ Members of an organization have a role: `readonly` sees its state, `developer` a
 Client setup with Claude Code:
 
 ```sh
-claude mcp add --transport http rustiphy https://code.example.com/mcp --header "Authorization: Bearer rsk_..."
+claude mcp add --transport http rustiphy https://api.rustiphy.xyz/mcp --header "Authorization: Bearer rsk_..."
 ```
 
 ## 7. Endpoints
@@ -126,6 +126,7 @@ claude mcp add --transport http rustiphy https://code.example.com/mcp --header "
 | `/webhooks/github?id=` | POST | `X-Hub-Signature-256` |
 | `/webhooks/gitlab?id=` | POST | `X-Gitlab-Token` |
 | `/webhooks/billing/{provider}` | POST | provider signature |
+| `/billing/success`, `/billing/cancel` | GET | none; static pages buyers come back to, they change nothing |
 | `/admin` and below | GET, POST | session cookie from the operator token, an `admin` key or SSO; forms carry a CSRF token; `/admin/` redirects to `/admin` |
 | `/auth/oidc/login` | GET | none; 404 without SSO |
 | `/auth/oidc/callback` | GET | state cookie and authorization code |
@@ -172,7 +173,7 @@ A sync that passes a limit fails with the reason on the organization page. A fai
 
 | | free | pro | team |
 | --- | --- | --- | --- |
-| EUR per month | 0 | 10 | 50 |
+| EUR per month | 0 | 10 | 20 |
 | Members | 1 | 10 | 100 |
 | Repositories | 1 | 10 | 30 |
 | Workspaces | 1 | 10 | 30 |
@@ -223,6 +224,21 @@ At Polar:
 1. Create the two monthly products.
 2. Add a webhook endpoint: URL `{public_url}/webhooks/billing/polar`, format Raw, all the `subscription.*` events. Copy its secret.
 3. Tie each purchase to an organization with the metadata `org_id`, set to the organization name used at `/admin`, on the checkout session or on the checkout link. Polar copies it to the subscription. Without it, the metadata `org_name` then the customer `external_id` are used. `reference_id` is ignored on purpose: a buyer can edit it in the address of a checkout link and name another organization. The organization must exist before the purchase.
+
+#### Checkout links without code
+
+A checkout link made in the Polar dashboard is enough for a pilot. Set its success URL to:
+
+`https://api.rustiphy.xyz/billing/success?checkout_id={CHECKOUT_ID}`
+
+Polar replaces `{CHECKOUT_ID}`. The page only thanks the buyer and shows the reference: the plan changes when the signed webhook arrives, never when the page is opened. `/billing/cancel` can serve as return URL.
+
+- Private link for one pilot customer: set the metadata `org_id` of the link to the name of their organization. The plan is then activated automatically. Do not publish this link: every purchase made with it applies to that organization.
+- Public link: leave the metadata empty. An `org_id` there would give every purchase to the same organization. The server cannot tell who paid, so it answers 422, changes nothing and logs the subscription id. Activate the plan by hand at `/admin`.
+
+Refused events count towards the 10 failures in a row after which Polar disables the endpoint, and one purchase sends several events. A public link can therefore cut the events of pilot customers too: keep public links to a few supervised sales, and check the state of the endpoint at Polar after each one.
+
+Selling to many customers without supervision needs the Polar Checkout API, to create one session per organization with its `org_id`. The server does not do this yet.
 
 | Subscription state | Effect |
 | --- | --- |
@@ -318,7 +334,7 @@ Manual:
 - [ ] TLS and proxy: `https://host/healthz` answers, port 7850 is not reachable from outside, the logs show real client addresses.
 - [ ] Real webhook: a push on GitHub or GitLab syncs the repository and the new code is found.
 - [ ] Keys: create one, query with it, revoke it, and check that the next request answers 401.
-- [ ] Polar sandbox: subscribe, change product, cancel, and check the plan at `/admin` after each. Redeliver one event and check that the answer says `duplicate`.
+- [ ] Polar sandbox: subscribe, change product, cancel, and check the plan at `/admin` after each. Redeliver one event and check that the answer says `duplicate`. Use a 100% discount code to test without paying.
 - [ ] Quota: exceed a limit of the plan and check the `quota_exceeded` error.
 - [ ] Isolation: with two organizations, a key of one sees nothing of the other.
 - [ ] Backup and restore on a test copy.
