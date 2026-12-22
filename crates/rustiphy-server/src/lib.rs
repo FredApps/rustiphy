@@ -13,6 +13,7 @@ mod limit;
 mod mcp;
 mod oidc;
 pub mod plan;
+mod polar;
 mod sync;
 pub mod tenant;
 pub mod tools;
@@ -157,6 +158,7 @@ impl Server {
                 },
                 "sso": app.sso.is_some(),
                 "billing": app.billing.as_ref().map(|b| b.name()),
+                "billing_mode": app.config.billing.as_ref().map(|b| b.mode),
             }),
         );
         Ok(Self { addr, app, serving })

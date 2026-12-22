@@ -11,7 +11,8 @@ edition = "cloud"
 # false only to use the admin pages over plain HTTP from another machine.
 secure_cookies = true
 
-# true only behind a reverse proxy that sets X-Forwarded-For.
+# true only behind a reverse proxy that sets X-Forwarded-For, or
+# CF-Connecting-IP when the former is missing (Cloudflare Tunnel sets both).
 trust_proxy = false
 
 allowed_git_hosts = ["github.com", "gitlab.com"]
@@ -48,7 +49,10 @@ loaded_workspaces = 32
 #: org = "acme"
 #: role = "developer"
 
-# "mock" works, for tests. "polar", "paddle" and "lemonsqueezy" answer 501 for now.
+# "polar" also reads POLAR_PRODUCT_ID_PRO and POLAR_PRODUCT_ID_TEAM from the
+# environment. "mock" is for tests. "paddle" and "lemonsqueezy" answer 501 for now.
+# mode is "sandbox" or "production": the secret and the ids must come from the same one.
 #: [billing]
-#: provider = "mock"
-#: webhook_secret_env = "RUSTIPHY_BILLING_SECRET"
+#: provider = "polar"
+#: mode = "sandbox"
+#: webhook_secret_env = "POLAR_WEBHOOK_SECRET"

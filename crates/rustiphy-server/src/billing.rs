@@ -10,6 +10,7 @@ use crate::config::{BillingConfig, Secret};
 use crate::crypto::{hmac_hex, same};
 use crate::error::AppError;
 use crate::plan::Plan;
+use crate::polar::Polar;
 use crate::tenant::{BillingChange, BillingEvent};
 
 pub trait BillingProvider: Send + Sync {
@@ -26,7 +27,7 @@ pub fn provider(config: &BillingConfig) -> anyhow::Result<Box<dyn BillingProvide
         "mock" => Box::new(Mock {
             secret: config.webhook_secret.clone(),
         }),
-        "polar" => Box::new(Planned::Polar),
+        "polar" => Box::new(Polar::new(config)),
         "paddle" => Box::new(Planned::Paddle),
         "lemonsqueezy" => Box::new(Planned::LemonSqueezy),
         other => anyhow::bail!(
@@ -84,6 +85,7 @@ impl BillingProvider for Mock {
         Ok(Some(BillingEvent {
             id: e.id,
             org: e.org,
+            subscription: None,
             at: e.at,
             change,
         }))
@@ -99,10 +101,6 @@ impl BillingProvider for Mock {
 /// names and event types must be read again in the provider's documentation
 /// before writing the code.
 enum Planned {
-    /// Standard Webhooks scheme: `webhook-id`, `webhook-timestamp` and
-    /// `webhook-signature`, HMAC-SHA256 in base64 over `id.timestamp.body`.
-    /// Events: `subscription.active`, `subscription.past_due`, `subscription.revoked`.
-    Polar,
     /// `Paddle-Signature: ts=...;h1=...`, HMAC-SHA256 in hexadecimal over
     /// `ts:body`. Events: `subscription.activated`, `subscription.past_due`,
     /// `subscription.canceled`.
@@ -116,7 +114,6 @@ enum Planned {
 impl BillingProvider for Planned {
     fn name(&self) -> &'static str {
         match self {
-            Self::Polar => "polar",
             Self::Paddle => "paddle",
             Self::LemonSqueezy => "lemonsqueezy",
         }

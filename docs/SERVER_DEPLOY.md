@@ -6,7 +6,7 @@
 
 What is not finished:
 
-- Billing: only the `mock` provider works. `polar`, `paddle` and `lemonsqueezy` are skeletons that answer 501.
+- Billing: `polar` works but has not yet received a real event from Polar. `mock` is for tests. `paddle` and `lemonsqueezy` are skeletons that answer 501.
 - SSO has been tested against a local mock identity provider only, not a real one.
 - One process on one node. There is no clustering or failover.
 - No TLS. A reverse proxy is required for any access from another machine.
@@ -42,7 +42,7 @@ Without options the server listens on `127.0.0.1:7850` and stores its data in `.
 
 - Keep the port on `127.0.0.1` (the compose default).
 - Set `public_url` to the `https` URL. Webhook and SSO callback URLs are built from it.
-- Set `trust_proxy = true` only behind a proxy that sets `X-Forwarded-For`. Without it, every client behind the proxy shares one address and its rate limits. With it and no proxy, anyone can forge the address.
+- Set `trust_proxy = true` only behind a proxy that sets `X-Forwarded-For`. Its last entry is the client address; `CF-Connecting-IP` is read when that header is missing. Without `trust_proxy`, every client behind the proxy shares one address and its rate limits. With it and no proxy, anyone can forge the address.
 - Leave `secure_cookies = true`.
 
 nginx example:
@@ -64,11 +64,15 @@ server {
 }
 ```
 
+Cloudflare Tunnel: add a public hostname to the tunnel, with the service `http://127.0.0.1:7850` when `cloudflared` runs on the host or with `network_mode: host`. In a bridge network, `127.0.0.1` is the `cloudflared` container itself: attach it to the network of the server and use `http://rustiphy:7850`. Then set `public_url` to the `https` address and `trust_proxy = true`.
+
 To open the admin pages of a server without TLS from another machine, use an SSH tunnel and browse to `http://localhost:7850/admin`:
 
 ```sh
 ssh -L 7850:127.0.0.1:7850 host
 ```
+
+Chrome and Firefox accept `Secure` cookies on `http://localhost`. For a browser that does not, set `secure_cookies = false` for the time of the session.
 
 ## 5. First organization
 
@@ -201,6 +205,49 @@ Members can sign in only through SSO. Without SSO, give an administrator an `adm
 
 ## 11. Billing
 
+### Polar
+
+```toml
+[billing]
+provider = "polar"
+mode = "sandbox"                                 # or "production"
+webhook_secret_env = "POLAR_WEBHOOK_SECRET"
+```
+
+In `.env`: `POLAR_WEBHOOK_SECRET` (the `whsec_...` value), `POLAR_PRODUCT_ID_PRO`, `POLAR_PRODUCT_ID_TEAM`. All three are required, and `NAME_FILE` works for each. The server does not start when one is missing.
+
+`mode` only labels the logs. The sandbox and production have separate secrets and product ids: change the four values together.
+
+At Polar:
+
+1. Create the two monthly products.
+2. Add a webhook endpoint: URL `{public_url}/webhooks/billing/polar`, format Raw, all the `subscription.*` events. Copy its secret.
+3. Tie each purchase to an organization with the metadata `org_id`, set to the organization name used at `/admin`, on the checkout session or on the checkout link. Polar copies it to the subscription. Without it, the metadata `org_name` then the customer `external_id` are used. `reference_id` is ignored on purpose: a buyer can edit it in the address of a checkout link and name another organization. The organization must exist before the purchase.
+
+| Subscription state | Effect |
+| --- | --- |
+| `active`, `trialing` | plan of the product, suspension lifted |
+| `past_due`, `paused`, `trial_ended` | suspended, plan kept |
+| `canceled`, `unpaid`, or any `subscription.revoked` event | `free`, suspension lifted |
+| `incomplete`, `incomplete_expired` | ignored, nothing was paid |
+
+A planned cancellation keeps the status `active`: access lasts until `subscription.revoked`. No state deletes data. The end of a subscription that another one has replaced is ignored.
+
+Signatures follow Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`), with 5 minutes of tolerance. Polar signs with the decoded secret when it was generated since 2026-09-08, and with the text of the secret when it is older or was chosen by hand: both are accepted. Each `webhook-id` that reaches an organization is stored in `server.redb` and applied once.
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `outcome` is `applied`, `duplicate`, `stale`, `superseded` or `ignored` |
+| 401 | bad signature or timestamp |
+| 404 | unknown organization |
+| 422 | unknown product or status, or no organization named |
+
+Polar retries every answer other than 2xx, 10 times, and disables an endpoint after 10 failed events in a row. Do not send the events of unrelated products to this endpoint. Refused events are logged as `billing` lines with an `error`.
+
+To check at the first sandbox delivery: the signature is accepted, `metadata.org_id` is present on the subscription, and the statuses sent when payment retries run out.
+
+### Mock
+
 ```toml
 [billing]
 provider = "mock"
@@ -271,6 +318,7 @@ Manual:
 - [ ] TLS and proxy: `https://host/healthz` answers, port 7850 is not reachable from outside, the logs show real client addresses.
 - [ ] Real webhook: a push on GitHub or GitLab syncs the repository and the new code is found.
 - [ ] Keys: create one, query with it, revoke it, and check that the next request answers 401.
+- [ ] Polar sandbox: subscribe, change product, cancel, and check the plan at `/admin` after each. Redeliver one event and check that the answer says `duplicate`.
 - [ ] Quota: exceed a limit of the plan and check the `quota_exceeded` error.
 - [ ] Isolation: with two organizations, a key of one sees nothing of the other.
 - [ ] Backup and restore on a test copy.
