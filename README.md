@@ -6,7 +6,7 @@ Works on any programming language: dedicated extractors for **Rust**, **Python**
 
 ## Why rustiphy? (Benchmarks)
 
-`rustiphy` 0.1.0 against `graphify` 0.9.132 on the same Windows machine (graphify single runs, rustiphy medians of 5), code only, no LLM calls. Tokens are counted with `o200k`; each cell reads graphify / rustiphy.
+`rustiphy` built from `main` against `graphify` 0.9.132 on the same Windows machine (graphify single runs, rustiphy medians of 5), code only, no LLM calls. Tokens are counted with `o200k`; each cell reads graphify / rustiphy.
 
 | Metric | kalyz-portal (158 files) | LLM-Surgeon (508 files) | mistral.rs (1,647 files) |
 | :--- | :--- | :--- | :--- |
@@ -21,19 +21,21 @@ The overview compares `GRAPH_REPORT.md` with `get_architecture_map` at its defau
 
 ## Install
 
-### From crates.io (recommended)
+### From GitHub (recommended)
+
+```sh
+cargo install --git https://github.com/truekiwwy/rustiphy rustiphy
+```
+
+Installs the current `main`, which this README describes.
+
+### From crates.io (older release)
 
 ```sh
 cargo install rustiphy
-
 ```
 
-### From GitHub (latest `main`)
-
-```sh
-cargo install --git https://github.com/truekiwwy/rustiphy
-
-```
+Release 0.1.0 is older than `main`: it reads Rust, Python, JavaScript and TypeScript only, and has no `serve`, `workspace` or `languages` command and no `get_symbol_source` tool.
 
 ### From local source
 
@@ -253,6 +255,8 @@ Create an organization, a repository and an API key at `/admin`, then point the 
 | free | 0 | 1 | 1 repository, 1 workspace, no key or webhook | no |
 | pro | 10 | 10 | 10 | yes |
 | team | 25 | 100 | 30 | yes |
+
+The hosted server at `api.rustiphy.xyz` is in early access: the first month of pro or team is free, organizations are created by hand, and each later month is renewed by hand. Request access with a [GitHub issue](https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request). Issues are public: never post secrets, tokens, private repository names or payment proofs there.
 
 The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_DEPLOY.md](docs/SERVER_DEPLOY.md). Paid plans can be sold through Polar: see the billing section of the same document.
 
