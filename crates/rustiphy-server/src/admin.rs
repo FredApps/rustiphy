@@ -522,7 +522,7 @@ fn esc(text: &str) -> String {
     out
 }
 
-fn page(title: &str, error: Option<&AppError>, body: &str) -> Response {
+pub fn page(title: &str, error: Option<&AppError>, body: &str) -> Response {
     let status = error.map_or(StatusCode::OK, AppError::status);
     let alert = error.map_or(String::new(), |e| {
         format!(

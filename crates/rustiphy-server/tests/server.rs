@@ -1137,6 +1137,55 @@ async fn polar_subscriptions_change_plans_and_keep_the_data() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn checkout_pages_are_static_and_change_nothing() {
+    let t = Test::start(|c| c.billing = Some(polar_config(BILLING))).await;
+    let op = t.sign_in(OPERATOR).await;
+    t.org(&op, "acme", "free", &[]).await;
+    let before = t.html(&op, "acme").await;
+    assert!(before.contains("team, 20 EUR per month"), "{before}");
+
+    let long = "a".repeat(65);
+    for (path, id, shown) in [
+        ("success", "", false),
+        ("success", "4b1f0c9e-77aa_X", true),
+        ("success", "<script>alert(1)</script>", false),
+        ("success", "\"><img src=x onerror=alert(1)>", false),
+        ("success", long.as_str(), false),
+        ("cancel", "4b1f0c9e-77aa_X", false),
+    ] {
+        let mut url = Url::parse(&format!("{}/billing/{path}", t.base)).unwrap();
+        // The other names are what someone could hope to change a plan with.
+        url.query_pairs_mut().extend_pairs([
+            ("checkout_id", id),
+            ("org_id", "acme"),
+            ("plan", "team"),
+        ]);
+        let r = t.http.get(url).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let header = |name: &str| r.headers()[name].to_str().unwrap().to_owned();
+        assert_eq!(header("cache-control"), "no-store");
+        assert_eq!(header("x-content-type-options"), "nosniff");
+        assert_eq!(header("referrer-policy"), "no-referrer");
+        assert!(header("content-security-policy").contains("default-src 'none'"));
+        assert!(r.headers().get("set-cookie").is_none());
+        let html = r.text().await.unwrap();
+        assert!(
+            !html.contains("<script") && !html.contains("<img"),
+            "{html}"
+        );
+        assert_eq!(html.contains("<code>"), shown, "{id}: {html}");
+        assert_eq!(shown, html.contains(&format!("<code>{id}</code>")));
+    }
+    let r = t.http.post(format!("{}/billing/success", t.base));
+    let r = r.send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+    // Plan, quotas and audit log are as they were.
+    assert_eq!(t.html(&op, "acme").await, before);
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn client_addresses_are_read_from_a_trusted_proxy_only() {
     for (trust_proxy, headers, limited) in [
         (true, ["cf-connecting-ip", "cf-connecting-ip"], false),

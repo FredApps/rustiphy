@@ -1,6 +1,6 @@
 //! Routes, authorization and what every request goes through.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
@@ -23,6 +23,8 @@ use crate::{App, admin, mcp, sync, webhook};
 
 /// Forms and small JSON bodies.
 const MAX_FORM_BYTES: usize = 64 * 1024;
+/// Public site, linked from the pages buyers come back to.
+const SITE: &str = "https://rustiphy.xyz";
 
 /// Address the limits of a request count against.
 #[derive(Clone)]
@@ -41,6 +43,8 @@ pub fn router(app: &Arc<App>) -> Router {
     Router::new()
         .route("/api/status", get(status))
         .route("/api/sync/{workspace}/{repo}", post(start_sync))
+        .route("/billing/success", get(checkout_done))
+        .route("/billing/cancel", get(checkout_left))
         .merge(admin::router())
         .layer(DefaultBodyLimit::max(MAX_FORM_BYTES))
         .merge(webhooks)
@@ -308,6 +312,41 @@ fn push(
         app.failures.take(&client.0)?;
     }
     Ok((StatusCode::ACCEPTED, Json(done?)))
+}
+
+/// Where Polar sends the buyer back. Anyone can open this address: it changes
+/// nothing, only the signed webhook does.
+async fn checkout_done(Query(query): Query<HashMap<String, String>>) -> Response {
+    let is_id = |id: &&String| {
+        (1..=64).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    };
+    let reference = query
+        .get("checkout_id")
+        .filter(is_id)
+        .map_or(String::new(), |id| {
+            format!("<p>Checkout reference: <code>{id}</code></p>")
+        });
+    let body = format!(
+        "<main class=\"narrow\"><h1>Payment received</h1>\
+         <p>Thank you. Your plan is activated automatically once the payment provider \
+         confirms it to this server, usually within a minute. You can close this page.</p>\
+         <p>If the plan is still not active later, contact support with the reference \
+         of your checkout.</p>{reference}\
+         <p><a href=\"{SITE}\">Back to rustiphy</a></p></main>"
+    );
+    admin::page("Payment received", None, &body)
+}
+
+async fn checkout_left() -> Response {
+    let body = format!(
+        "<main class=\"narrow\"><h1>Checkout canceled</h1>\
+         <p>No payment was made and your plan has not changed.</p>\
+         <p><a href=\"{SITE}\">Back to rustiphy</a></p></main>"
+    );
+    admin::page("Checkout canceled", None, &body)
 }
 
 async fn billing(
