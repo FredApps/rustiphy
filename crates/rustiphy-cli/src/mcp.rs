@@ -26,11 +26,15 @@ use rustiphy_compact::{
     truncate_to_budget,
 };
 use rustiphy_core::scan::read_source;
-use rustiphy_core::{CodeGraph, GraphStore, LanguageRegistry, Node, reconcile, sync_paths};
+use rustiphy_core::{
+    CodeGraph, GraphStore, LanguageRegistry, Node, Workspace, WorkspaceConfig, reconcile,
+    sync_paths,
+};
 use rustiphy_llm::cached_summaries;
 use serde::Deserialize;
 
 use crate::index::{self, repo_name, repo_root};
+use crate::workspace;
 
 const DEBOUNCE: Duration = Duration::from_millis(150);
 /// Upper bounds on what one call may ask for, so no answer floods an agent's context.
@@ -52,9 +56,53 @@ struct State {
     graph: CodeGraph,
     store: Option<GraphStore>,
     summaries: Summaries,
+    /// Set when `graph` joins several repositories; `store` is then unused.
+    workspace: Option<Workspace>,
 }
 
 impl State {
+    fn of_repo(root: &Path) -> Result<Self> {
+        let (graph, store) = index::load(root)?;
+        let summaries = match &store {
+            Some(store) => cached_summaries(&graph, store)?,
+            None => Summaries::default(),
+        };
+        Ok(Self {
+            repo: repo_name(root),
+            root: root.to_path_buf(),
+            graph,
+            store,
+            summaries,
+            workspace: None,
+        })
+    }
+
+    fn of_workspace(ws: Workspace) -> Self {
+        let (graph, summaries) = workspace::federate(&ws);
+        Self {
+            root: ws.config.root.clone(),
+            repo: ws.config.name().to_owned(),
+            graph,
+            store: None,
+            summaries,
+            workspace: Some(ws),
+        }
+    }
+
+    /// Root and root-relative path behind a path of the graph.
+    fn locate(&self, path: &str) -> Result<(PathBuf, String), String> {
+        let Some(ws) = &self.workspace else {
+            return Ok((self.root.clone(), path.to_owned()));
+        };
+        match ws.locate(path) {
+            Some((repo, rel)) => Ok((repo.root.clone(), rel.to_owned())),
+            None => Err(format!(
+                "{path} names no repository; write repo:path with one of {}",
+                repo_ids(ws)
+            )),
+        }
+    }
+
     fn refresh_summaries(&mut self) {
         if let Some(store) = &self.store {
             match cached_summaries(&self.graph, store) {
@@ -63,6 +111,11 @@ impl State {
             }
         }
     }
+}
+
+fn repo_ids(ws: &Workspace) -> String {
+    let ids: Vec<&str> = ws.repos.iter().map(|r| r.id.as_str()).collect();
+    ids.join(", ")
 }
 
 #[derive(Clone)]
@@ -259,8 +312,11 @@ impl RustiphyMcp {
         &self,
         Parameters(p): Parameters<SkeletonParams>,
     ) -> Result<CallToolResult, McpError> {
-        let root = self.read().root.clone();
-        let Some(abs) = inside(&root, &p.file) else {
+        let (root, file) = match self.read().locate(&p.file) {
+            Ok(found) => found,
+            Err(msg) => return fail(msg),
+        };
+        let Some(abs) = inside(&root, &file) else {
             return fail(format!("{} is not a file inside the repository", p.file));
         };
         let registry = match LanguageRegistry::load(&root) {
@@ -271,8 +327,8 @@ impl RustiphyMcp {
             Ok(src) => src,
             Err(e) => return fail(e.to_string()),
         };
-        let lang = registry.detect(&p.file.replace('\\', "/"), &src);
-        let Some(lang) = lang.filter(|_| registry.is_candidate(&p.file)) else {
+        let lang = registry.detect(&file.replace('\\', "/"), &src);
+        let Some(lang) = lang.filter(|_| registry.is_candidate(&file)) else {
             return fail(format!("unsupported file type: {}", p.file));
         };
         match skeletonize_with(&registry, &src, lang, &p.focus_symbols.unwrap_or_default()) {
@@ -303,14 +359,15 @@ impl RustiphyMcp {
         &self,
         Parameters(p): Parameters<SourceParams>,
     ) -> Result<CallToolResult, McpError> {
-        let (root, node) = {
+        let located = {
             let s = self.read();
-            match resolve_symbol(&s.graph, &p.symbol) {
-                Ok(node) => (s.root.clone(), node),
-                Err(msg) => return fail(msg),
-            }
+            resolve_symbol(&s.graph, &p.symbol).and_then(|node| Ok((s.locate(&node.path)?, node)))
         };
-        let Some(abs) = inside(&root, &node.path) else {
+        let ((root, rel), node) = match located {
+            Ok(found) => found,
+            Err(msg) => return fail(msg),
+        };
+        let Some(abs) = inside(&root, &rel) else {
             return fail(format!("{} is not a file inside the repository", node.path));
         };
         let src = match read_source(&abs) {
@@ -404,14 +461,23 @@ impl RustiphyMcp {
 #[tool_handler]
 impl ServerHandler for RustiphyMcp {
     fn get_info(&self) -> ServerConfig {
+        let mut instructions =
+            "Code graph of this repository, kept current as files change. Start with \
+             get_architecture_map, locate code with search_symbols, read it with \
+             get_symbol_source, get_context_slice or get_file_skeleton instead of whole \
+             files, and run find_callers before changing a signature."
+                .to_owned();
+        if let Some(ws) = &self.read().workspace {
+            instructions.push_str(&format!(
+                " This is a workspace of several repositories ({}): paths read repo:path, ids \
+                 repo:path::symbol, HTTP routes repo:path::GET /x. Edges package_dep, contract \
+                 and http_call cross repositories.",
+                repo_ids(ws)
+            ));
+        }
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("rustiphy", env!("CARGO_PKG_VERSION")))
-            .with_instructions(
-                "Code graph of this repository, kept current as files change. Start with \
-                 get_architecture_map, locate code with search_symbols, read it with \
-                 get_symbol_source, get_context_slice or get_file_skeleton instead of whole \
-                 files, and run find_callers before changing a signature.",
-            )
+            .with_instructions(instructions)
     }
 }
 
@@ -473,31 +539,36 @@ fn inside(root: &Path, file: &str) -> Option<PathBuf> {
     (abs.starts_with(&root) && abs.is_file()).then_some(abs)
 }
 
-pub async fn run(path: &Path) -> Result<()> {
+pub async fn run(path: &Path, workspace: Option<&Path>) -> Result<()> {
     let root = repo_root(path)?;
     let started = Instant::now();
-    let (graph, store) = index::load(&root)?;
-    let summaries = match &store {
-        Some(store) => cached_summaries(&graph, store)?,
-        None => Summaries::default(),
+    let config = match workspace {
+        Some(path) => Some(WorkspaceConfig::load(path)?),
+        None => WorkspaceConfig::find(&root)?,
+    };
+    let (state, roots, files) = match config {
+        Some(config) => {
+            let ws = workspace::open(config)?;
+            let roots = ws.repos.iter().map(|r| r.root.clone()).collect();
+            let files: usize = ws.repos.iter().map(|r| r.graph.files().count()).sum();
+            (State::of_workspace(ws), roots, files)
+        }
+        None => {
+            let state = State::of_repo(&root)?;
+            let files = state.graph.files().count();
+            (state, vec![root], files)
+        }
     };
     // The first count loads the tokenizer; do it before the first tool call.
     count_tokens("warm");
     eprintln!(
-        "[mcp] {}: {} files, {} nodes ready in {:.0} ms",
-        root.display(),
-        graph.files().count(),
-        graph.graph().node_count(),
+        "[mcp] {}: {files} files, {} nodes ready in {:.0} ms",
+        state.root.display(),
+        state.graph.graph().node_count(),
         started.elapsed().as_secs_f64() * 1000.0
     );
-    let state = Arc::new(RwLock::new(State {
-        repo: repo_name(&root),
-        root: root.clone(),
-        graph,
-        store,
-        summaries,
-    }));
-    let _watcher = watch(state.clone(), &root)?;
+    let state = Arc::new(RwLock::new(state));
+    let _watcher = watch(state.clone(), &roots)?;
 
     let service = RustiphyMcp::new(state.clone())
         .serve(rmcp::transport::stdio())
@@ -508,16 +579,17 @@ pub async fn run(path: &Path) -> Result<()> {
 }
 
 /// Applies file changes to the shared graph. Dropping the result stops watching.
-fn watch(state: Arc<RwLock<State>>, root: &Path) -> Result<Debouncer<RecommendedWatcher>> {
+fn watch(state: Arc<RwLock<State>>, roots: &[PathBuf]) -> Result<Debouncer<RecommendedWatcher>> {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let mut debouncer = new_debouncer(DEBOUNCE, move |res| {
         let _ = tx.send(res);
     })?;
-    debouncer
-        .watcher()
-        .watch(root, RecursiveMode::Recursive)
-        .with_context(|| format!("cannot watch {}", root.display()))?;
-    let root = root.to_path_buf();
+    for root in roots {
+        debouncer
+            .watcher()
+            .watch(root, RecursiveMode::Recursive)
+            .with_context(|| format!("cannot watch {}", root.display()))?;
+    }
     tokio::spawn(async move {
         while let Some(batch) = rx.recv().await {
             let events = match batch {
@@ -529,14 +601,27 @@ fn watch(state: Arc<RwLock<State>>, root: &Path) -> Result<Debouncer<Recommended
             };
             let mut guard = state.write().unwrap_or_else(|e| e.into_inner());
             let s = &mut *guard;
-            let result = match events {
+            let paths: Option<BTreeSet<PathBuf>> = match events {
                 DebouncedEventBatch::Events(events) => {
-                    let paths: BTreeSet<PathBuf> = events.into_iter().map(|e| e.path).collect();
-                    let paths = paths.iter().map(PathBuf::as_path);
-                    sync_paths(&mut s.graph, s.store.as_ref(), &root, paths)
+                    Some(events.into_iter().map(|e| e.path).collect())
                 }
                 // The watcher lost events: only a full re-check is safe.
-                _ => reconcile(&mut s.graph, s.store.as_ref(), &root),
+                _ => None,
+            };
+            if let Some(ws) = &mut s.workspace {
+                match workspace::apply(ws, paths.as_ref()) {
+                    Ok(true) => (s.graph, s.summaries) = workspace::federate(ws),
+                    Ok(false) => {}
+                    Err(e) => eprintln!("[mcp] update failed: {e}"),
+                }
+                continue;
+            }
+            let result = match &paths {
+                Some(paths) => {
+                    let paths = paths.iter().map(PathBuf::as_path);
+                    sync_paths(&mut s.graph, s.store.as_ref(), &s.root, paths)
+                }
+                None => reconcile(&mut s.graph, s.store.as_ref(), &s.root),
             };
             let report = match result {
                 Ok(report) => report,

@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -17,9 +18,13 @@ struct Client {
 
 impl Client {
     fn start(root: &Path) -> Self {
+        Self::spawn(&[root.as_os_str()])
+    }
+
+    fn spawn(args: &[&OsStr]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rustiphy"))
             .arg("mcp")
-            .arg(root)
+            .args(args)
             .env("RUSTIPHY_NO_AUTO_SETUP", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -474,4 +479,141 @@ fn other_languages_are_served_and_followed() {
 
     fs::write(root.join("tool.nim"), "proc fresh() =\n  echo 1\n").unwrap();
     c.wait_for("fresh");
+}
+
+#[test]
+fn a_workspace_is_served_as_one_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let write = |rel: &str, src: &str| {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, src).unwrap();
+    };
+    let app = "from fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get(\"/users/{id}\")\ndef get_user(id: str):\n    return id\n";
+    let client = "export async function load(id: string) {\n  return fetch(`/users/${id}`);\n}\n";
+    write("api/main.py", app);
+    write("web/client.ts", client);
+    write("secret.py", "KEY = 1\n");
+    write("lone/a.py", "def alone():\n    return 1\n");
+    let (ok, out, err) = cli(root, &["workspace", "init", "api", "web"]);
+    assert!(ok, "{out}{err}");
+    let (ok, out, err) = cli(root, &["workspace", "status"]);
+    assert!(
+        ok && out.contains("api | ") && out.contains("not indexed"),
+        "{out}{err}"
+    );
+    let (ok, out, err) = cli(root, &["workspace", "build", "--links"]);
+    assert!(ok && out.contains("links: 1 http_call"), "{out}{err}");
+    // Stamps younger than two seconds are not trusted.
+    thread::sleep(Duration::from_millis(2100));
+    let (_, out, _) = cli(root, &["workspace", "build"]);
+    assert!(out.contains("api: 1 files, 0 changed"), "{out}");
+    let (_, out, _) = cli(root, &["workspace", "status"]);
+    assert!(
+        out.contains("up to date") && out.contains("links: 1 http_call"),
+        "{out}"
+    );
+    let (ok, out, err) = cli(root, &["workspace", "query", "get_user"]);
+    assert!(
+        ok && out.contains("web:client.ts\n") && out.contains("http_call\n"),
+        "{out}{err}"
+    );
+
+    // Started from one repository, as agents do: the workspace above it is found.
+    let mut c = Client::start(&root.join("web"));
+    let instructions = c.initialize()["instructions"].as_str().unwrap().to_owned();
+    assert!(instructions.contains("(api, web)"), "{instructions}");
+
+    let (_, found) = c.call("search_symbols", json!({"query": "users"}));
+    assert!(
+        found[0].contains("api:main.py::GET /users/{id}|route|6-8|"),
+        "{found:?}"
+    );
+    for seed in ["get_user", "/users/{id}", "api:main.py::GET /users/{id}"] {
+        let (err, callers) = c.call("find_callers", json!({"symbol": seed}));
+        assert!(
+            !err && callers[0].contains("async function load(id: string)"),
+            "{seed}: {callers:?}"
+        );
+        let (used, budget) = tokens_in_meta(&callers[0]);
+        assert!(used <= budget && budget == 700);
+    }
+    let source =
+        |c: &mut Client, symbol: &str| c.call("get_symbol_source", json!({"symbol": symbol}));
+    let (err, code) = source(&mut c, "web:client.ts::load");
+    assert!(!err);
+    assert_eq!(code[0], client.trim_end());
+    assert!(code[1].contains("web:client.ts:1-3"), "{code:?}");
+    let (_, code) = source(&mut c, "api:main.py::GET /users/{id}");
+    assert_eq!(
+        code[0],
+        "@app.get(\"/users/{id}\")\ndef get_user(id: str):\n    return id"
+    );
+
+    let skeleton = |c: &mut Client, file: &str| c.call("get_file_skeleton", json!({"file": file}));
+    assert!(!skeleton(&mut c, "web:client.ts").0);
+    let absolute = format!("api:{}", root.join("secret.py").display());
+    for path in [
+        "api:../secret.py",
+        "api:../web/client.ts",
+        "api:..\\secret.py",
+        "../secret.py",
+        "nope:main.py",
+        "main.py",
+        &absolute,
+    ] {
+        let (err, text) = skeleton(&mut c, path);
+        assert!(err && !text[0].contains("KEY"), "{path}: {text:?}");
+        assert!(source(&mut c, path).0, "{path}");
+    }
+
+    // A route renamed in one repository unlinks its caller in the other.
+    write("api/main.py", &app.replace("/users/{id}", "/people/{id}"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !c.call("search_symbols", json!({"query": "people"})).1[0].contains("matches=1") {
+        assert!(Instant::now() < deadline, "watcher never applied the edit");
+        thread::sleep(Duration::from_millis(100));
+    }
+    let (_, callers) = c.call("find_callers", json!({"symbol": "get_user"}));
+    assert!(!callers[0].contains("web:client.ts"), "{callers:?}");
+    write("web/client.ts", &client.replace("/users/", "/people/"));
+    loop {
+        let (_, callers) = c.call("find_callers", json!({"symbol": "get_user"}));
+        if callers[0].contains("web:client.ts") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the new call was never linked: {callers:?}"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    // The server owns the stores; a build beside it only reads them.
+    let (ok, out, err) = cli(root, &["workspace", "build"]);
+    assert!(ok && out.contains("kept by another"), "{out}{err}");
+    drop(c);
+
+    let mut c = Client::spawn(&[
+        "--workspace".as_ref(),
+        root.as_os_str(),
+        root.join("lone").as_os_str(),
+    ]);
+    assert!(
+        c.initialize()["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("(api, web)")
+    );
+    drop(c);
+    // A folder the workspace does not list is still a plain repository.
+    let mut c = Client::start(&root.join("lone"));
+    assert!(
+        !c.initialize()["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("workspace")
+    );
+    let (_, found) = c.call("search_symbols", json!({"query": "alone"}));
+    assert!(found[0].contains("\na.py#alone|fn|"), "{found:?}");
 }
