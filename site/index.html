@@ -18,199 +18,283 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="bar">
-  <a class="name" href="/">rustiphy</a>
-  <nav aria-label="Main">
-    <a href="#how">How it works</a>
-    <a href="#pricing">Pricing</a>
-    <a href="#faq">FAQ</a>
-    <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
-  </nav>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="/">
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3 10 10 3 17M10 10h8"/><path class="node" d="M6 6h8v8H6z"/></svg>
+      rustiphy
+    </a>
+    <nav aria-label="Main">
+      <a href="#steps">Steps</a>
+      <a href="#scale">Scale</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#cli">CLI</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
+    </nav>
+    <a class="button primary" href="#access">Request access</a>
+  </div>
 </header>
 
 <main id="main">
   <section class="hero">
-    <h1>One live code graph for all your repositories and agents.</h1>
-    <div class="pitch">
-      <p>rustiphy parses your repositories into syntax trees, links them in one graph, updates it on every push and serves it from a shared MCP server. Your AI coding agents ask for a symbol and get its callers and callees, instead of reading whole files.</p>
-      <p class="badge">Early Access: 1 month free</p>
-      <p class="actions"><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request early access</a><a class="button" href="#pricing">See pricing</a></p>
+    <div class="wrap">
+      <p class="tag">Early access · 1 month free</p>
+      <h1><span>One live code graph.</span> <span>Every repo, every agent.</span></h1>
+      <div class="pitch">
+        <p>Agents ask for a symbol over MCP and get its callers and callees, not whole files.</p>
+        <p class="actions"><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request access</a><a class="button" href="#pricing">See pricing</a></p>
+      </div>
+      <ul class="facts">
+        <li>24+ languages</li>
+        <li>No LLM needed</li>
+        <li>MIT license</li>
+        <li>Shared MCP</li>
+      </ul>
+
+      <figure>
+        <div class="window print">
+          <div class="titlebar"><code>rustiphy query enqueue <span>--depth 1</span> <span>--budget 900</span></code><span class="tag">LIVE SLICE</span></div>
+          <div class="drawing">
+            <div class="side callers">
+              <h2>Callers</h2>
+              <ul>
+            <li><code>apply</code><span>admin.rs:427</span></li>
+            <li><code>Server::start</code><span>lib.rs:106</span></li>
+            <li><code>receive</code><span>webhook.rs:83</span></li>
+            <li><code>start_sync</code><span>http.rs:270</span></li>
+              </ul>
+            </div>
+            <svg class="edges in" viewBox="0 0 100 314" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 76C50 76 50 157 100 157"/>
+            <path d="M0 130C50 130 50 157 100 157"/>
+            <path d="M0 184C50 184 50 157 100 157"/>
+            <path d="M0 238C50 238 50 157 100 157"/>
+            </svg>
+            <div class="seed"><code>enqueue</code><span>sync.rs:73</span></div>
+            <svg class="edges out" viewBox="0 0 100 314" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 157C50 157 50 22 100 22"/>
+            <path d="M0 157C50 157 50 76 100 76"/>
+            <path d="M0 157C50 157 50 130 100 130"/>
+            <path d="M0 157C50 157 50 184 100 184"/>
+            <path d="M0 157C50 157 50 238 100 238"/>
+            <path d="M0 157C50 157 50 292 100 292"/>
+            </svg>
+            <div class="side callees">
+              <h2>Callees</h2>
+              <ul>
+            <li><code>drain</code><span>sync.rs:96</span></li>
+            <li><code>Queue::finish</code><span>sync.rs:61</span></li>
+            <li><code>Org::check_service</code><span>tenant.rs:318</span></li>
+            <li><code>Store::set_sync</code><span>tenant.rs:854</span></li>
+            <li><code>Store::check_within_plan</code><span>tenant.rs:838</span></li>
+            <li><code>Org::repo</code><span>tenant.rs:310</span></li>
+              </ul>
+            </div>
+          </div>
+          <div class="budget">
+            <p><span><strong>504</strong> / 900 tokens</span><span>56% of the budget</span></p>
+            <div class="gauge" aria-hidden="true"><i></i></div>
+          </div>
+        </div>
+        <figcaption>A real answer, captured on the source of rustiphy. Calls between callees are included but not drawn.</figcaption>
+      </figure>
     </div>
   </section>
 
-  <figure class="sheet">
-    <div class="drawing">
-      <div class="side callers">
-        <h2>Callers</h2>
-        <ul>
-          <li><code>apply</code><span>admin.rs:427</span></li>
-          <li><code>Server::start</code><span>lib.rs:106</span></li>
-          <li><code>receive</code><span>webhook.rs:83</span></li>
-          <li><code>start_sync</code><span>http.rs:270</span></li>
-        </ul>
-      </div>
-      <svg class="edges" viewBox="0 0 100 288" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 72 100 144M0 120 100 144M0 168 100 144M0 216 100 144"/>
-      </svg>
-      <div class="seed"><code>enqueue</code><span>sync.rs:73-94</span></div>
-      <svg class="edges" viewBox="0 0 100 288" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 144 100 24M0 144 100 72M0 144 100 120M0 144 100 168M0 144 100 216M0 144 100 264"/>
-      </svg>
-      <div class="side callees">
-        <h2>Callees</h2>
-        <ul>
-          <li><code>drain</code><span>sync.rs:96</span></li>
-          <li><code>Queue::finish</code><span>sync.rs:61</span></li>
-          <li><code>Org::check_service</code><span>tenant.rs:318</span></li>
-          <li><code>Store::set_sync</code><span>tenant.rs:854</span></li>
-          <li><code>Store::check_within_plan</code><span>tenant.rs:838</span></li>
-          <li><code>Org::repo</code><span>tenant.rs:310</span></li>
-        </ul>
-      </div>
-    </div>
-    <div class="budget">
-      <p><strong>504</strong> / 900 tokens</p>
-      <div class="dim"><i style="width:56%"></i></div>
-    </div>
-    <figcaption>A real answer: <code>rustiphy query enqueue --depth 1 --budget 900</code>, run on rustiphy's own source. Calls between callees are in the answer but not drawn.</figcaption>
-  </figure>
-
-  <section id="how">
-    <h2>From your request to your agents in three steps</h2>
-    <ol class="steps">
-      <li>
-        <h3>Request access</h3>
-        <p>Open a GitHub issue with the plan you want and a public handle. We create your organization by hand and send its access in private, never in the issue.</p>
-        <pre tabindex="0" aria-label="What the issue says"><code>plan     pro
-use      two repositories, five developers
+  <section id="steps" class="band">
+    <div class="wrap">
+      <div class="head"><h2>Three steps</h2><p>From a GitHub issue to a graph your whole team can query.</p></div>
+      <ol class="steps">
+        <li>
+          <span class="number" aria-hidden="true">01</span>
+          <h3>Request access</h3>
+          <p>Open a GitHub issue. We create your organization by hand and send access in private.</p>
+          <pre class="print"><code>plan     pro
+use      two repositories
 contact  your public handle</code></pre>
-      </li>
-      <li>
-        <h3>Connect repositories</h3>
-        <p>Add your GitHub repositories and a push webhook. Each push updates the graph, and your whole team queries it at one MCP address.</p>
-        <pre tabindex="0" aria-label="Repositories of a workspace"><code>github.com/acme/api   main
+        </li>
+        <li>
+          <span class="number" aria-hidden="true">02</span>
+          <h3>Add repositories</h3>
+          <p>Add your repositories and a push webhook. Every push updates the shared graph.</p>
+          <pre class="print"><code>github.com/acme/api   main
 github.com/acme/web   main
 webhook               push</code></pre>
-      </li>
-      <li>
-        <h3>Code with fewer tokens</h3>
-        <p>Point your agents at the server. They query an up-to-date graph and receive answers cut to a token budget.</p>
-        <pre tabindex="0" aria-label="Claude Code setup"><code>claude mcp add --transport http \
+        </li>
+        <li>
+          <span class="number" aria-hidden="true">03</span>
+          <h3>Connect agents</h3>
+          <p>Point your agents at one MCP address. Answers are cut to a token budget.</p>
+          <pre class="print"><code>claude mcp add --transport http \
   rustiphy https://api.rustiphy.xyz/mcp \
   --header "Authorization: Bearer rsk_..."</code></pre>
-      </li>
-    </ol>
-    <p class="note">Rust, Python, JavaScript and TypeScript have dedicated extractors. About 20 more languages use tree-sitter grammars, and text analysis covers the rest.</p>
-  </section>
-
-  <section id="measurements">
-    <h2>The overview stays small when the repository grows</h2>
-    <p class="lead">Tokens an agent reads to learn the architecture of a repository. Lines are to scale: the thin one is the <code>GRAPH_REPORT.md</code> of graphify, the amber one is <code>get_architecture_map</code> of rustiphy at its default budget.</p>
-    <dl class="scale">
-      <div>
-        <dt>kalyz-portal <span>158 files</span></dt>
-        <dd><i class="other" style="width:8.1%"></i><b>5,307</b> graphify</dd>
-        <dd><i class="ours" style="width:1.33%"></i><b>873</b> rustiphy</dd>
-      </div>
-      <div>
-        <dt>LLM-Surgeon <span>508 files</span></dt>
-        <dd><i class="other" style="width:40.2%"></i><b>26,351</b> graphify</dd>
-        <dd><i class="ours" style="width:1.37%"></i><b>899</b> rustiphy</dd>
-      </div>
-      <div>
-        <dt>mistral.rs <span>1,647 files</span></dt>
-        <dd><i class="other" style="width:100%"></i><b>65,536</b> graphify</dd>
-        <dd><i class="ours" style="width:1.35%"></i><b>884</b> rustiphy</dd>
-      </div>
-    </dl>
-    <p class="note">rustiphy built from source and graphify 0.9.132 on one Windows machine, code only, no LLM. Tokens are counted with o200k. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method and other measurements in the README</a>.</p>
-  </section>
-
-  <section id="pricing">
-    <h2>Pricing, with the first month free</h2>
-    <p class="lead">Use the CLI for free on your own machine. Choose pro or team when several people or agents share the hosted graph.</p>
-    <div class="scroll" tabindex="0" role="region" aria-label="Plans">
-      <table class="plans">
-        <caption>Plans and their limits</caption>
-        <thead>
-          <tr><td></td><th scope="col">free</th><th scope="col">pro</th><th scope="col">team</th></tr>
-        </thead>
-        <tbody>
-          <tr class="price"><th scope="row">Price</th><td><b>0 EUR</b>/month</td><td><b>10 EUR</b>/month</td><td><b>25 EUR</b>/month</td></tr>
-          <tr><th scope="row">Early access</th><td>not needed</td><td>1 month free</td><td>1 month free</td></tr>
-          <tr><th scope="row">Local CLI and MCP</th><td>yes</td><td>yes</td><td>yes</td></tr>
-          <tr><th scope="row">Hosted queries and syncs</th><td>no</td><td>yes</td><td>yes</td></tr>
-          <tr><th scope="row">Members</th><td>1</td><td>10</td><td>100</td></tr>
-          <tr><th scope="row">Repositories</th><td>1</td><td>10</td><td>30</td></tr>
-          <tr><th scope="row">Workspaces</th><td>1</td><td>10</td><td>30</td></tr>
-          <tr><th scope="row">API keys</th><td>0</td><td>10</td><td>30</td></tr>
-          <tr><th scope="row">Webhooks</th><td>0</td><td>10</td><td>30</td></tr>
-          <tr class="choose"><td></td>
-            <td><a class="button" href="#install">Install the CLI</a></td>
-            <td><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request%20-%20pro&amp;body=Plan%3A%20pro%20%2810%20EUR%2Fmonth%20after%20the%20free%20month%29%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A" aria-label="Start 1-month free on pro">Start 1&#8209;month free</a></td>
-            <td><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request%20-%20team&amp;body=Plan%3A%20team%20%2825%20EUR%2Fmonth%20after%20the%20free%20month%29%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A" aria-label="Start 1-month free on team">Start 1&#8209;month free</a></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="note">The limits of free apply to an organization on the hosted server. The CLI on your machine has none of them.</p>
-
-    <h3 class="terms-title">Early access terms</h3>
-    <dl class="terms">
-      <div><dt>First month</dt><dd>Free on pro and team.</dd></div>
-      <div><dt>Activation</dt><dd>By hand, one organization at a time.</dd></div>
-      <div><dt>Renewal</dt><dd>Monthly and by hand, after the free month.</dd></div>
-      <div><dt>Payment</dt><dd>Crypto until March 2027, then card through Polar.</dd></div>
-    </dl>
-  </section>
-
-  <section id="install">
-    <h2>Start alone, for free</h2>
-    <div class="split">
-      <div>
-        <p>The CLI and its local MCP server work offline, without an account and without an LLM.</p>
-        <p>On its first launch, rustiphy registers itself with Claude Code, Codex CLI and OpenCode, and with Gemini CLI, Antigravity and Cursor when they are installed. Set <code>RUSTIPHY_NO_AUTO_SETUP=1</code> to turn this off.</p>
-        <p>This installs the current source. <code>cargo install rustiphy</code> installs release 0.1.0 from crates.io, which is older: it reads Rust, Python, JavaScript and TypeScript only, and has no workspaces and no server.</p>
-      </div>
-      <pre tabindex="0" aria-label="Install commands"><code>cargo install --git https://github.com/truekiwwy/rustiphy rustiphy
-cd your-repository
-rustiphy build
-rustiphy view</code></pre>
+        </li>
+      </ol>
+      <p class="strip">Rust, Python, JavaScript, TypeScript, plus 20+ tree sitter grammars and text analysis.</p>
     </div>
   </section>
 
-  <section id="faq">
-    <h2>Questions before you ask for access</h2>
-    <div class="faq">
+  <section id="scale">
+    <div class="wrap">
+      <div class="head"><h2>Constant context</h2><p>Tokens an agent reads to learn an architecture. All bars share one scale.</p></div>
+      <ul class="scale print">
+        <li class="kalyz">
+          <div class="repo"><h3>kalyz-portal</h3><p>158 files</p></div>
+          <dl>
+            <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>5,307</b></dd></div>
+            <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>873</b></dd></div>
+          </dl>
+          <p class="ratio"><strong>6.08x</strong> fewer tokens</p>
+        </li>
+        <li class="surgeon">
+          <div class="repo"><h3>LLM-Surgeon</h3><p>508 files</p></div>
+          <dl>
+            <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>26,351</b></dd></div>
+            <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>899</b></dd></div>
+          </dl>
+          <p class="ratio"><strong>29.31x</strong> fewer tokens</p>
+        </li>
+        <li class="mistral">
+          <div class="repo"><h3>mistral.rs</h3><p>1,647 files</p></div>
+          <dl>
+            <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>65,536</b></dd></div>
+            <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>884</b></dd></div>
+          </dl>
+          <p class="ratio"><strong>74.14x</strong> fewer tokens</p>
+        </li>
+      </ul>
+      <p class="note"><code>GRAPH_REPORT.md</code> of graphify 0.9.132 against <code>get_architecture_map</code> of rustiphy at its default budget. Same Windows machine, code only, no LLM, o200k tokens. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method in the README</a>.</p>
+    </div>
+  </section>
+
+  <section id="pricing" class="band">
+    <div class="wrap">
+      <div class="head"><h2>Pricing</h2><p>Free on your machine. Paid when your team shares a hosted graph.</p></div>
+      <ul class="plans">
+        <li class="">
+          <div class="plan"><h3>free</h3></div>
+          <p class="price"><strong>0 EUR</strong> / month</p>
+          <p>One developer, one machine.</p>
+          <a class="button" href="#cli">Install CLI</a>
+          <dl>
+            <div><dt>Members</dt><dd>1</dd></div>
+            <div><dt>Repositories</dt><dd>1</dd></div>
+            <div><dt>Workspaces</dt><dd>1</dd></div>
+            <div><dt>API keys</dt><dd>0</dd></div>
+            <div><dt>Webhooks</dt><dd>0</dd></div>
+            <div><dt>Local CLI and MCP</dt><dd>yes</dd></div>
+            <div><dt>Hosted queries and syncs</dt><dd>no</dd></div>
+          </dl>
+        </li>
+        <li class="featured">
+          <div class="plan"><h3>pro</h3><span class="tag">1 month free</span></div>
+          <p class="price"><strong>10 EUR</strong> / month</p>
+          <p>One shared graph for a team.</p>
+          <a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request%20-%20pro&amp;body=Plan%3A%20pro%20%2810%20EUR%2Fmonth%20after%20the%20free%20month%29%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A" aria-label="Start free month on pro">Start free month</a>
+          <dl>
+            <div><dt>Members</dt><dd>10</dd></div>
+            <div><dt>Repositories</dt><dd>10</dd></div>
+            <div><dt>Workspaces</dt><dd>10</dd></div>
+            <div><dt>API keys</dt><dd>10</dd></div>
+            <div><dt>Webhooks</dt><dd>10</dd></div>
+            <div><dt>Local CLI and MCP</dt><dd>yes</dd></div>
+            <div><dt>Hosted queries and syncs</dt><dd>yes</dd></div>
+          </dl>
+        </li>
+        <li class="">
+          <div class="plan"><h3>team</h3><span class="tag">1 month free</span></div>
+          <p class="price"><strong>25 EUR</strong> / month</p>
+          <p>More people and repositories.</p>
+          <a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request%20-%20team&amp;body=Plan%3A%20team%20%2825%20EUR%2Fmonth%20after%20the%20free%20month%29%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A" aria-label="Start free month on team">Start free month</a>
+          <dl>
+            <div><dt>Members</dt><dd>100</dd></div>
+            <div><dt>Repositories</dt><dd>30</dd></div>
+            <div><dt>Workspaces</dt><dd>30</dd></div>
+            <div><dt>API keys</dt><dd>30</dd></div>
+            <div><dt>Webhooks</dt><dd>30</dd></div>
+            <div><dt>Local CLI and MCP</dt><dd>yes</dd></div>
+            <div><dt>Hosted queries and syncs</dt><dd>yes</dd></div>
+          </dl>
+        </li>
+      </ul>
+      <p class="note">The limits of free apply to the hosted server. The CLI on your machine has none.</p>
+
+      <h3 class="terms-title">Early access terms</h3>
+      <dl class="terms">
+        <div><dt>First month</dt><dd>Free on pro and team.</dd></div>
+        <div><dt>Activation</dt><dd>By hand, one organization at a time.</dd></div>
+        <div><dt>Renewal</dt><dd>By hand, every month.</dd></div>
+        <div><dt>Payment</dt><dd>Crypto until March 2027, then card via Polar.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="cli">
+    <div class="wrap split">
       <div>
-        <h3>How does the free month work?</h3>
-        <p>Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of the plan you chose. You pay nothing to start.</p>
+        <h2>Local CLI</h2>
+        <p class="lead">The CLI and its MCP server run offline. No account, no LLM.</p>
+        <p class="note">The first launch registers rustiphy with Claude Code, Codex CLI and OpenCode, plus Gemini CLI, Antigravity and Cursor when installed. Set <code>RUSTIPHY_NO_AUTO_SETUP=1</code> to opt out.</p>
+        <p class="note">These commands install the current source. Release 0.1.0 on crates.io is older: Rust, Python, JavaScript and TypeScript only, no workspaces, no server.</p>
       </div>
-      <div>
-        <h3>How do I pay after the first month?</h3>
-        <p>We renew each month with you by hand. Payment is in crypto until March 2027, then by card through Polar. If you stop, hosted queries and syncs stop too.</p>
-      </div>
-      <div>
-        <h3>Can I host rustiphy myself?</h3>
-        <p>Yes. The code is under the MIT license, and the server runs with Docker Compose behind your own reverse proxy. A private server can turn off every plan limit. Start from <a href="https://github.com/truekiwwy/rustiphy">the repository</a>.</p>
-      </div>
-      <div>
-        <h3>How are repositories synced?</h3>
-        <p>The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it and its graph. A private repository needs a read-only token, which we set up with you in private.</p>
+      <div class="window print">
+        <div class="titlebar"><span>shell</span></div>
+        <pre class="shell"><code><span>cargo install --git https://github.com/truekiwwy/rustiphy rustiphy</span>
+<span>cd path/to/repository</span>
+<span>rustiphy build</span>
+<span>rustiphy view</span></code></pre>
       </div>
     </div>
-    <p class="actions"><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request early access</a></p>
-    <p class="note">Requests go through GitHub Issues for now, so you need a GitHub account. Issues are public: never post secrets, tokens, private repository names or payment proofs there.</p>
+  </section>
+
+  <section id="faq" class="band">
+    <div class="wrap faq">
+      <h2>FAQ</h2>
+      <div class="questions">
+        <details open>
+          <summary>How does the free month work?</summary>
+          <p>Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of your plan. You pay nothing to start.</p>
+        </details>
+        <details>
+          <summary>How do I pay after that?</summary>
+          <p>We renew each month with you by hand: crypto until March 2027, then card via Polar. If you stop, hosted queries and syncs stop too.</p>
+        </details>
+        <details>
+          <summary>Can I host it myself?</summary>
+          <p>Yes. The code is under the MIT license and the server runs with Docker Compose behind your reverse proxy. A private server can turn off every plan limit. Start from <a href="https://github.com/truekiwwy/rustiphy">the repository</a>.</p>
+        </details>
+        <details>
+          <summary>How do repositories sync?</summary>
+          <p>The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private.</p>
+        </details>
+      </div>
+      <div id="access" class="access">
+        <a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request access</a>
+        <p class="note">Requests use GitHub Issues, so you need a GitHub account. Issues are public: never post secrets, tokens, private repository names or payment proofs.</p>
+      </div>
+    </div>
   </section>
 </main>
 
-<footer class="bar">
-  <span>No trackers, no third-party cookies.</span>
-  <nav aria-label="Footer">
-    <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
-    <a href="https://github.com/truekiwwy/rustiphy/issues">Contact on GitHub Issues</a>
-    <a href="#pricing">Pricing</a>
-  </nav>
+<footer>
+  <div class="wrap">
+    <div>
+      <p class="name">rustiphy</p>
+      <p>No trackers. No third party cookies.</p>
+    </div>
+    <nav aria-label="Page">
+      <a href="#steps">Steps</a>
+      <a href="#scale">Scale</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#cli">CLI</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <nav aria-label="Project">
+      <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
+      <a href="https://github.com/truekiwwy/rustiphy/issues">GitHub Issues</a>
+    </nav>
+  </div>
 </footer>
 </body>
 </html>
