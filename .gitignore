@@ -1,5 +1,6 @@
 /target
 .rustiphy/
+.rustiphy-workspace/
 .rustiphy-tmp
 *.tmp
 *.bak
