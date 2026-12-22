@@ -20,6 +20,8 @@ ssh kiwwy@100.81.57.39 'cd rustiphy-site && docker compose -f site-docker/compos
 
 A new file in `site/` must also be added to `site-docker/Dockerfile` and `site-docker/Dockerfile.dockerignore`, or it is not published.
 
+Cloudflare keeps `style.css` for up to 4 hours. When it changes, also change the `?v=` value of its link in `site/index.html` (the first 8 characters of its SHA-256), or visitors get the new page with the old styles.
+
 ## Early access
 
 Paid plans lead to a prefilled GitHub issue, not to a payment page: organizations are created by hand at `/admin`, the first month is free, and each renewal is manual. The page says crypto until March 2027, then card through Polar: update the terms, the FAQ and the buttons when that changes.
