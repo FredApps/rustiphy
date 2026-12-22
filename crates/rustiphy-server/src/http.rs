@@ -1,7 +1,7 @@
 //! Routes, authorization and what every request goes through.
 
 use std::collections::BTreeSet;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -59,6 +59,17 @@ async fn ready(State(app): State<Arc<App>>) -> (StatusCode, &'static str) {
     (StatusCode::OK, "ready")
 }
 
+/// Client address as told by a reverse proxy.
+fn forwarded(headers: &HeaderMap) -> Option<IpAddr> {
+    let last = |name| {
+        let value = headers.get_all(name).iter().next_back()?;
+        value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok()
+    };
+    // `CF-Connecting-IP` comes second: a proxy other than Cloudflare passes on
+    // the one a client made up, but always adds its own `X-Forwarded-For`.
+    last("x-forwarded-for").or_else(|| last("cf-connecting-ip"))
+}
+
 /// Limits, logs and hardens every request.
 async fn guard(
     State(app): State<Arc<App>>,
@@ -67,13 +78,7 @@ async fn guard(
     next: Next,
 ) -> Response {
     let started = Instant::now();
-    let forwarded = request
-        .headers()
-        .get_all("x-forwarded-for")
-        .iter()
-        .next_back()
-        .and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse().ok())
-        .filter(|_| app.config.trust_proxy);
+    let forwarded = forwarded(request.headers()).filter(|_| app.config.trust_proxy);
     let client = client_id(forwarded.unwrap_or(peer.ip()));
     let method = request.method().clone();
     let path = request.uri().path().to_owned();

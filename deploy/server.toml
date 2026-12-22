@@ -11,7 +11,8 @@ edition = "cloud"
 # false only to use the admin pages over plain HTTP from another machine.
 secure_cookies = true
 
-# true only behind a reverse proxy that sets X-Forwarded-For.
+# true only behind a reverse proxy that sets X-Forwarded-For, or
+# CF-Connecting-IP when the former is missing (Cloudflare Tunnel sets both).
 trust_proxy = false
 
 allowed_git_hosts = ["github.com", "gitlab.com"]
