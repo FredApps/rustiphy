@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::error::CoreError;
 use crate::graph::{CodeGraph, UpdateStats};
+use crate::jsconfig::JsAliases;
 use crate::lang::Lang;
 use crate::scan::{is_excluded, relative, source_files};
 use crate::storage::GraphStore;
@@ -128,10 +129,11 @@ fn sync_batch(
 ) -> Result<SyncReport, CoreError> {
     let mut report = SyncReport::default();
     let mut total = UpdateStats::default();
+    let aliases = JsAliases::load(root);
     for (rel, listed) in targets {
         let started = Instant::now();
         let stats = if listed {
-            match graph.sync_file(root, &rel) {
+            match graph.sync_file_with(root, &rel, Some(&aliases)) {
                 Ok(stats) => stats,
                 Err(e) => {
                     report.errors.push(e);

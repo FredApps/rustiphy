@@ -8,14 +8,13 @@ use serde::{Deserialize, Serialize};
 use tree_sitter::Node as Ts;
 
 use crate::extract::{RawRef, RefSource, Scope, field, named_children, receiver, text};
+use crate::jsconfig::{JsAliases, strip_js_ext};
 use crate::lang::Lang;
 use crate::model::{EdgeKind, Node};
 
 /// Target or exposed name of a wildcard, and of a JavaScript default export.
 pub(crate) const STAR: &str = "*";
 const DEFAULT: &str = "default";
-
-const JS_EXTENSIONS: &[&str] = &[".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"];
 
 /// A name a file exposes without defining it under that name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -51,6 +50,7 @@ impl Import {
             hint: self.hint.clone(),
             module: self.module.clone(),
             member: false,
+            typed: false,
         }
     }
 
@@ -127,10 +127,13 @@ impl Bindings {
                     }
                 }
                 Some(h) => {
-                    let Some(i) = lookup(h).filter(|_| lang != Lang::Rust || !r.member) else {
+                    let Some(i) = lookup(h).filter(|_| lang != Lang::Rust || !r.member || r.typed)
+                    else {
                         continue;
                     };
-                    r.member = false;
+                    if !r.typed {
+                        r.member = false;
+                    }
                     if i.namespace {
                         r.module.clone_from(&i.module);
                     } else if i.target != DEFAULT {
@@ -170,7 +173,7 @@ pub(crate) fn is_module(path: &str, module: &str) -> bool {
 }
 
 /// `a/index` and `a/__init__` are the module `a`.
-fn strip_index(module: &str) -> &str {
+pub(crate) fn strip_index(module: &str) -> &str {
     ["/index", "/__init__"]
         .iter()
         .find_map(|s| module.strip_suffix(s))
@@ -197,14 +200,15 @@ fn relative_module<'a>(path: &str, segments: impl Iterator<Item = &'a str>) -> O
     Some(strip_index(&format!("/{}", parts.join("/"))).to_owned())
 }
 
-/// Module of a JavaScript specifier. `@/x` and `~/x` are the usual root aliases.
-fn js_module(path: &str, spec: &str) -> Option<String> {
-    let spec = JS_EXTENSIONS
-        .iter()
-        .find_map(|e| spec.strip_suffix(e))
-        .unwrap_or(spec);
+/// Module of a JavaScript specifier. Configured aliases map to exact files;
+/// without config, `@/x` and `~/x` are the usual root aliases.
+fn js_module(path: &str, spec: &str, aliases: Option<&JsAliases>) -> Option<String> {
+    let spec = strip_js_ext(spec);
     if spec.starts_with('.') {
         return relative_module(path, spec.split('/'));
+    }
+    if let Some(module) = aliases.and_then(|a| a.resolve(spec)) {
+        return Some(module);
     }
     let bare = spec.trim_start_matches(['@', '~', '#', '/']);
     (!bare.is_empty()).then(|| strip_index(bare).to_owned())
@@ -384,12 +388,12 @@ fn py_segments<'s>(n: Ts, src: &'s str) -> Vec<&'s str> {
 
 /// `import ... from` and `export ... from`, or the exports of a plain
 /// `export { a as b }` and `export default`.
-pub(crate) fn js(n: Ts, src: &str, path: &str) -> Option<Imports> {
+pub(crate) fn js(n: Ts, src: &str, path: &str, aliases: Option<&JsAliases>) -> Option<Imports> {
     let Some(source) = field(n, "source") else {
         return js_own_exports(n, src);
     };
     let spec = text(source, src).trim_matches(['"', '\'', '`']);
-    let module = js_module(path, spec);
+    let module = js_module(path, spec, aliases);
     let hint = module.as_deref().map(|m| last_segment(m).to_owned());
     let import = |target: &str, local: Option<&str>| Import {
         target: target.to_owned(),
@@ -521,7 +525,7 @@ mod tests {
 
     #[test]
     fn module_paths_resolve_like_the_language_does() {
-        let js = |spec| js_module("src/a/use.tsx", spec);
+        let js = |spec| js_module("src/a/use.tsx", spec, None);
         assert_eq!(js("./util").as_deref(), Some("/src/a/util"));
         assert_eq!(js("../b/util.js").as_deref(), Some("/src/b/util"));
         assert_eq!(js("./index").as_deref(), Some("/src/a"));

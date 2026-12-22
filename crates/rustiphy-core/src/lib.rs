@@ -5,6 +5,7 @@ pub mod error;
 pub mod extract;
 pub mod graph;
 mod imports;
+mod jsconfig;
 pub mod lang;
 pub mod model;
 pub mod scan;

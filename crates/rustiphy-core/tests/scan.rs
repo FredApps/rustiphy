@@ -35,6 +35,58 @@ fn scans_supported_files_and_respects_gitignore() {
 }
 
 #[test]
+fn tsconfig_aliases_resolve_exact_modules() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/lib")).unwrap();
+    fs::create_dir_all(root.join("packages/x/src/lib")).unwrap();
+    fs::create_dir_all(root.join("app")).unwrap();
+    fs::write(
+        root.join("tsconfig.json"),
+        r#"{
+          // paths are exact, not suffix matches
+          "compilerOptions": {"paths": {"@/*": ["./src/*"]}},
+        }"#,
+    )
+    .unwrap();
+    fs::write(root.join("src/lib/db.ts"), "export function save() {}\n").unwrap();
+    fs::write(
+        root.join("packages/x/src/lib/db.ts"),
+        "export function save() {}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("app/page.ts"),
+        "import { save } from \"@/lib/db\";\nexport function run() { save(); }\n",
+    )
+    .unwrap();
+
+    let scanned = scan(root).unwrap();
+    assert!(scanned.errors.is_empty(), "{:?}", scanned.errors);
+    let mut g = CodeGraph::build(&scanned.files);
+    let run = g.index_of("app/page.ts#run").unwrap();
+    let save = g.index_of("src/lib/db.ts#save").unwrap();
+    let shadow = g.index_of("packages/x/src/lib/db.ts#save").unwrap();
+    assert_eq!(
+        g.graph().find_edge(run, save).map(|e| g.graph()[e]),
+        Some(EdgeKind::Calls)
+    );
+    assert!(g.graph().find_edge(run, shadow).is_none());
+
+    fs::write(
+        root.join("app/page.ts"),
+        "import { save } from \"@/lib/db\";\nexport function again() { save(); }\n",
+    )
+    .unwrap();
+    g.update_file(root, "app/page.ts").unwrap();
+    let again = g.index_of("app/page.ts#again").unwrap();
+    assert_eq!(
+        g.graph().find_edge(again, save).map(|e| g.graph()[e]),
+        Some(EdgeKind::Calls)
+    );
+}
+
+#[test]
 fn missing_root_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     assert!(scan(&dir.path().join("nope")).is_err());

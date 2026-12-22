@@ -1,11 +1,13 @@
 //! Per-file symbol and reference extraction over tree-sitter syntax trees.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 use tree_sitter::Node as Ts;
 
 use crate::imports::{self, Bindings, Export, Imports};
+use crate::jsconfig::JsAliases;
 use crate::lang::Lang;
 use crate::model::{EdgeKind, Node, NodeKind};
 use crate::scan::Stamp;
@@ -35,6 +37,8 @@ pub struct RawRef {
     /// is exactly that file, `lib/util` any file whose path ends so.
     pub module: Option<String>,
     pub member: bool,
+    /// Rust: `hint` is the inferred type of the receiver, trusted as-is.
+    pub typed: bool,
 }
 
 /// Everything extracted from one file. `nodes[0]` is the file node and
@@ -56,6 +60,7 @@ pub(crate) struct Target {
     pub(crate) name: String,
     pub(crate) hint: Option<String>,
     pub(crate) member: bool,
+    pub(crate) typed: bool,
 }
 
 impl Target {
@@ -67,6 +72,7 @@ impl Target {
             hint: self.hint,
             module: None,
             member: self.member,
+            typed: self.typed,
         }
     }
 }
@@ -84,6 +90,10 @@ enum Item {
     },
     Call(Target),
     Imports(Imports),
+    Bind {
+        name: String,
+        ty: String,
+    },
 }
 
 pub(crate) struct Scope {
@@ -95,11 +105,24 @@ pub(crate) struct Scope {
     /// Inside a function body, where names are variables.
     pub(crate) local: bool,
     pub(crate) parent: Option<usize>,
+    /// Rust local variable types, filled as parameters and `let`s are visited.
+    types: HashMap<String, String>,
+    /// Rust struct fields: type name -> field -> type name.
+    fields: Rc<HashMap<String, HashMap<String, String>>>,
 }
 
 /// Extracts definitions and references from `src`. `path` must be the
 /// root-relative `/`-separated path. Returns `None` if parsing fails.
 pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
+    extract_with(path, lang, src, None)
+}
+
+pub(crate) fn extract_with(
+    path: &str,
+    lang: Lang,
+    src: &str,
+    aliases: Option<&JsAliases>,
+) -> Option<FileFacts> {
     let tree = lang.parse(src)?;
     let sep = if lang == Lang::Rust { "::" } else { "." };
     let mut facts = FileFacts {
@@ -123,6 +146,11 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
     };
     let mut bindings = Bindings::default();
     let mut seen: HashMap<String, u32> = HashMap::new();
+    let fields = Rc::new(if lang == Lang::Rust {
+        rust_fields(&tree, src)
+    } else {
+        HashMap::new()
+    });
     let mut scopes = vec![Scope {
         node: 0,
         prefix: String::new(),
@@ -130,6 +158,8 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
         in_type: false,
         local: false,
         parent: None,
+        types: HashMap::new(),
+        fields,
     }];
     // Single cursor walk in preorder, no recursion (minified JS nests deeply).
     // `frames` holds the ancestors of the current node.
@@ -145,7 +175,7 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
         let mut descend = true;
         let item = if n.is_named() {
             values.visit(lang, n, at, &frames, src, &scopes[s]);
-            classify(lang, n, src, path, &scopes[s], &frames)
+            classify(lang, n, src, path, &scopes[s], &frames, aliases)
         } else {
             None
         };
@@ -193,6 +223,7 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
                     parent.owner.clone()
                 };
                 let local = parent.local || matches!(kind, NodeKind::Function | NodeKind::Method);
+                let fields = Rc::clone(&parent.fields);
                 scopes.push(Scope {
                     node: idx,
                     prefix: qualified,
@@ -200,6 +231,8 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
                     in_type: kind.is_type_scope(),
                     local,
                     parent: Some(s),
+                    types: HashMap::new(),
+                    fields,
                 });
                 inner = scopes.len() - 1;
             }
@@ -214,6 +247,7 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
                         local.map_or_else(|| RefSource::Named(ty.clone()), RefSource::Local);
                     facts.refs.push(t.into_ref(source, EdgeKind::Implements));
                 }
+                let fields = Rc::clone(&parent.fields);
                 scopes.push(Scope {
                     node: local.unwrap_or(parent.node),
                     prefix: join(&parent.prefix, sep, &ty),
@@ -221,12 +255,19 @@ pub fn extract(path: &str, lang: Lang, src: &str) -> Option<FileFacts> {
                     in_type: true,
                     local: parent.local,
                     parent: Some(s),
+                    types: HashMap::new(),
+                    fields,
                 });
                 inner = scopes.len() - 1;
             }
             Some(Item::Call(t)) => facts
                 .refs
                 .push(t.into_ref(RefSource::Local(scopes[s].node), EdgeKind::Calls)),
+            Some(Item::Bind { name, ty }) => {
+                if scopes[s].local {
+                    scopes[s].types.insert(name, ty);
+                }
+            }
             Some(Item::Imports(found)) => {
                 let source = scopes[s].node;
                 // An `export` statement may wrap a definition.
@@ -343,11 +384,12 @@ fn classify(
     path: &str,
     scope: &Scope,
     frames: &[Frame],
+    aliases: Option<&JsAliases>,
 ) -> Option<Item> {
     match lang {
         Lang::Rust => rust(n, src, scope),
         Lang::Python => python(n, src, path, scope, frames),
-        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js(n, src, path, scope, frames),
+        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js(n, src, path, scope, frames, aliases),
     }
 }
 
@@ -372,16 +414,46 @@ pub(crate) fn target_of(f: Ts, src: &str, scope: &Scope) -> Option<Target> {
         f.kind(),
         "field_expression" | "attribute" | "member_expression"
     ) && recv.is_some_and(|r| !matches!(text(r, src), "self" | "this" | "cls"));
+    let inferred = member
+        .then(|| recv.and_then(|r| expr_type(r, src, scope)))
+        .flatten();
+    let typed = inferred.is_some();
+    let hint = inferred.or_else(|| recv.and_then(|r| receiver(r, src, scope)));
     Some(Target {
         name: text(name, src).to_owned(),
-        hint: recv.and_then(|r| receiver(r, src, scope)),
+        hint,
         member,
+        typed,
     })
 }
 
 /// Base types are named through modules (`mixins.M`, `ns.Base`), never through locals.
 fn heritage_of(f: Ts, src: &str, scope: &Scope) -> Option<Target> {
-    target_of(f, src, scope).map(|t| Target { member: false, ..t })
+    target_of(f, src, scope).map(|t| Target {
+        member: false,
+        typed: false,
+        ..t
+    })
+}
+
+/// Rust type of a value expression: a typed local or a field of a known type.
+fn expr_type(n: Ts, src: &str, scope: &Scope) -> Option<String> {
+    match n.kind() {
+        "self" | "Self" => scope.owner.clone(),
+        "identifier" => scope.types.get(text(n, src)).cloned(),
+        "field_expression" => {
+            let base = expr_type(field(n, "value")?, src, scope)?;
+            let owner = if base == "Self" {
+                scope.owner.as_deref()?
+            } else {
+                base.as_str()
+            };
+            let name = text(field(n, "field")?, src);
+            scope.fields.get(owner)?.get(name).cloned()
+        }
+        "generic_function" => field(n, "function").and_then(|f| expr_type(f, src, scope)),
+        _ => None,
+    }
 }
 
 /// Last segment of a receiver or path; `self`-like receivers map to the enclosing type.
@@ -437,9 +509,113 @@ fn rust(n: Ts, src: &str, scope: &Scope) -> Option<Item> {
         }
         "call_expression" => return target_of(field(n, "function")?, src, scope).map(Item::Call),
         "use_declaration" => return imports::rust(n, src, scope).map(Item::Imports),
+        "parameter" => {
+            let pattern = field(n, "pattern")?;
+            let ty = field(n, "type").and_then(|t| type_name(t, src))?;
+            let ty = if ty == "Self" {
+                scope.owner.clone()?
+            } else {
+                ty
+            };
+            return Some(Item::Bind {
+                name: pattern_name(pattern, src)?,
+                ty,
+            });
+        }
+        "let_declaration" => {
+            let pattern = field(n, "pattern")?;
+            let name = pattern_name(pattern, src)?;
+            let ty = match field(n, "type") {
+                Some(t) => type_name(t, src)?,
+                None => constructor_type(field(n, "value")?, src, scope)?,
+            };
+            let ty = if ty == "Self" {
+                scope.owner.clone()?
+            } else {
+                ty
+            };
+            return Some(Item::Bind { name, ty });
+        }
         _ => return None,
     };
     def(kind, n, src)
+}
+
+/// Name bound by a simple Rust pattern (`x`, `mut x`).
+fn pattern_name(n: Ts, src: &str) -> Option<String> {
+    match n.kind() {
+        "identifier" => Some(text(n, src).to_owned()),
+        "mut_pattern" | "ref_pattern" | "reference_pattern" | "captured_pattern" => {
+            named_children(n)
+                .into_iter()
+                .find_map(|c| pattern_name(c, src))
+        }
+        _ => None,
+    }
+}
+
+/// Last segment of a Rust type annotation.
+fn type_name(n: Ts, src: &str) -> Option<String> {
+    match n.kind() {
+        "type_identifier" | "primitive_type" => Some(text(n, src).to_owned()),
+        "scoped_type_identifier" | "scoped_identifier" => {
+            field(n, "name").map(|name| text(name, src).to_owned())
+        }
+        "generic_type" | "reference_type" | "pointer_type" => {
+            field(n, "type").and_then(|t| type_name(t, src))
+        }
+        _ => None,
+    }
+}
+
+/// Type of `let x = Type::new()` or `let x = Type { .. }`.
+fn constructor_type(expr: Ts, src: &str, scope: &Scope) -> Option<String> {
+    match expr.kind() {
+        "call_expression" => {
+            let target = target_of(field(expr, "function")?, src, scope)?;
+            (target.name == "new").then_some(target.hint).flatten()
+        }
+        "struct_expression" => field(expr, "name").and_then(|n| type_name(n, src)),
+        _ => None,
+    }
+}
+
+/// Field types of every struct and union in a Rust file.
+fn rust_fields(tree: &tree_sitter::Tree, src: &str) -> HashMap<String, HashMap<String, String>> {
+    let mut out = HashMap::new();
+    let mut cursor = tree.walk();
+    loop {
+        let n = cursor.node();
+        if matches!(n.kind(), "struct_item" | "union_item") {
+            if let (Some(name), Some(body)) = (field(n, "name"), field(n, "body")) {
+                let mut fields = HashMap::new();
+                for c in named_children(body) {
+                    if c.kind() != "field_declaration" {
+                        continue;
+                    }
+                    if let (Some(fname), Some(fty)) = (field(c, "name"), field(c, "type")) {
+                        if let Some(ty) = type_name(fty, src) {
+                            fields.insert(text(fname, src).to_owned(), ty);
+                        }
+                    }
+                }
+                if !fields.is_empty() {
+                    out.insert(text(name, src).to_owned(), fields);
+                }
+            }
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        loop {
+            if cursor.goto_next_sibling() {
+                break;
+            }
+            if !cursor.goto_parent() {
+                return out;
+            }
+        }
+    }
 }
 
 fn python(n: Ts, src: &str, path: &str, scope: &Scope, frames: &[Frame]) -> Option<Item> {
@@ -473,7 +649,14 @@ fn python(n: Ts, src: &str, path: &str, scope: &Scope, frames: &[Frame]) -> Opti
     }
 }
 
-fn js(n: Ts, src: &str, path: &str, scope: &Scope, frames: &[Frame]) -> Option<Item> {
+fn js(
+    n: Ts,
+    src: &str,
+    path: &str,
+    scope: &Scope,
+    frames: &[Frame],
+    aliases: Option<&JsAliases>,
+) -> Option<Item> {
     let kind = match n.kind() {
         "function_declaration" | "generator_function_declaration" | "function_signature" => {
             NodeKind::Function
@@ -512,7 +695,7 @@ fn js(n: Ts, src: &str, path: &str, scope: &Scope, frames: &[Frame]) -> Option<I
         "call_expression" => return target_of(field(n, "function")?, src, scope).map(Item::Call),
         "new_expression" => return target_of(field(n, "constructor")?, src, scope).map(Item::Call),
         "import_statement" | "export_statement" => {
-            return imports::js(n, src, path).map(Item::Imports);
+            return imports::js(n, src, path, aliases).map(Item::Imports);
         }
         _ => return None,
     };

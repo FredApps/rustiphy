@@ -214,6 +214,7 @@ fn macro_refs(tree: Ts, src: &str, scope: &Scope) -> Vec<(EdgeKind, Target)> {
                 name: name.to_owned(),
                 hint,
                 member: before == "." && owner != "self",
+                typed: false,
             },
         ));
     }

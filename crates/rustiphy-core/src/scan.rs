@@ -7,7 +7,8 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
-use crate::extract::{FileFacts, extract};
+use crate::extract::{FileFacts, extract_with};
+use crate::jsconfig::JsAliases;
 use crate::lang::Lang;
 
 /// Files above this size are skipped: almost always generated or minified.
@@ -83,9 +84,10 @@ pub struct SourceFile {
 /// Walks `root` honoring `.gitignore`/`.ignore` and [`EXCLUDED_DIRS`], then parses supported files in parallel.
 pub fn scan(root: &Path) -> Result<Scan, CoreError> {
     let (found, mut errors) = source_files(root)?;
+    let aliases = JsAliases::load(root);
     let results: Vec<Result<FileFacts, CoreError>> = found
         .into_par_iter()
-        .map(|f| load(&f.rel, &f.abs, f.lang))
+        .map(|f| load_with(&f.rel, &f.abs, f.lang, Some(&aliases)))
         .collect();
     let mut files = Vec::with_capacity(results.len());
     for r in results {
@@ -204,10 +206,19 @@ pub fn read_source(abs: &Path) -> Result<String, CoreError> {
 
 /// Reads and extracts one file. `rel` becomes the node path.
 pub fn load(rel: &str, abs: &Path, lang: Lang) -> Result<FileFacts, CoreError> {
+    load_with(rel, abs, lang, None)
+}
+
+fn load_with(
+    rel: &str,
+    abs: &Path,
+    lang: Lang,
+    aliases: Option<&JsAliases>,
+) -> Result<FileFacts, CoreError> {
     // Stat before reading: a write in between leaves an older stamp, which only costs a re-read.
     let stamp = fs::metadata(abs).ok().as_ref().and_then(Stamp::of);
     let src = read_source(abs)?;
-    let mut facts = extract(rel, lang, &src).ok_or_else(|| CoreError::Parse {
+    let mut facts = extract_with(rel, lang, &src, aliases).ok_or_else(|| CoreError::Parse {
         path: abs.to_path_buf(),
     })?;
     facts.stamp = stamp;

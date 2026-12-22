@@ -16,8 +16,9 @@ use petgraph::stable_graph::{EdgeIndex, NodeIndex, StableDiGraph};
 use rayon::prelude::*;
 
 use crate::error::CoreError;
-use crate::extract::{FileFacts, RawRef, RefSource, extract, hash};
+use crate::extract::{FileFacts, RawRef, RefSource, extract_with, hash};
 use crate::imports::{Export, STAR, is_module, last_segment};
+use crate::jsconfig::JsAliases;
 use crate::lang::Lang;
 use crate::model::{EdgeKind, Node, NodeKind};
 use crate::scan::Stamp;
@@ -353,6 +354,15 @@ impl CodeGraph {
     /// [`Self::update_file`] without the community pass: callers batch files,
     /// then call [`Self::refresh_communities`] once.
     pub(crate) fn sync_file(&mut self, root: &Path, rel: &str) -> Result<UpdateStats, CoreError> {
+        self.sync_file_with(root, rel, None)
+    }
+
+    pub(crate) fn sync_file_with(
+        &mut self,
+        root: &Path,
+        rel: &str,
+        aliases: Option<&JsAliases>,
+    ) -> Result<UpdateStats, CoreError> {
         let abs = root.join(rel);
         let Some(lang) = Lang::from_path(Path::new(rel)) else {
             return Ok(self.drop_file(rel));
@@ -384,7 +394,16 @@ impl CodeGraph {
             self.restamped.insert(rel.to_owned());
             return Ok(UpdateStats::default());
         }
-        let mut facts = extract(rel, lang, &src).ok_or(CoreError::Parse { path: abs })?;
+        let loaded;
+        let aliases = match aliases {
+            Some(aliases) => aliases,
+            None => {
+                loaded = JsAliases::load(root);
+                &loaded
+            }
+        };
+        let mut facts =
+            extract_with(rel, lang, &src, Some(aliases)).ok_or(CoreError::Parse { path: abs })?;
         facts.stamp = stamp;
         Ok(self.replace(rel, Some(facts)))
     }
@@ -849,6 +868,14 @@ struct FileCtx<'g> {
     imported: BTreeSet<&'g str>,
 }
 
+/// Name to resolve, with its receiver information.
+struct Query<'a> {
+    target: &'a str,
+    hint: Option<&'a str>,
+    member: bool,
+    typed: bool,
+}
+
 struct Resolver<'g, 'c> {
     g: &'g CodeGraph,
     name_index: &'c mut HashMap<String, NameIndex>,
@@ -928,9 +955,17 @@ impl<'g> Resolver<'g, '_> {
         for (r, to) in resolved {
             let from = match &r.source {
                 RefSource::Local(i) => Some(state.nodes[*i]),
-                RefSource::Named(ty) => {
-                    self.resolve(ty, None, false, &ctx, &NodeKind::is_type_scope, &|_| false)
-                }
+                RefSource::Named(ty) => self.resolve(
+                    Query {
+                        target: ty,
+                        hint: None,
+                        member: false,
+                        typed: false,
+                    },
+                    &ctx,
+                    &NodeKind::is_type_scope,
+                    &|_| false,
+                ),
             };
             // A constant naming itself is its own definition.
             if let Some(from) = from.filter(|&f| f != to || r.kind != EdgeKind::Uses) {
@@ -974,7 +1009,17 @@ impl<'g> Resolver<'g, '_> {
         // A bare name used as a value is never a method.
         let bare_value = r.kind == EdgeKind::Uses && hint.is_none();
         let accept = |k| r.kind.accepts(k) && !(bare_value && k == NodeKind::Method);
-        self.resolve(&r.target, hint, r.member, ctx, &accept, &global)
+        self.resolve(
+            Query {
+                target: &r.target,
+                hint,
+                member: r.member,
+                typed: r.typed,
+            },
+            ctx,
+            &accept,
+            &global,
+        )
     }
 
     /// Rust only: a name found nowhere directly may come from a `pub use`.
@@ -1141,22 +1186,26 @@ impl<'g> Resolver<'g, '_> {
         }
     }
 
-    /// Resolution order: a trusted qualifier (path, `self`, or a known
-    /// receiver) picks among hinted candidates; otherwise the caller's file,
-    /// then imported files; repo-wide unique matches only where `global` allows
-    /// and never for untyped receivers. Ambiguity yields no edge, and so does a
-    /// std method name on an untyped Rust receiver.
+    /// Resolution order: a trusted qualifier (path, `self`, inferred Rust type,
+    /// or a known receiver) picks among hinted candidates; otherwise the
+    /// caller's file, then imported files; repo-wide unique matches only where
+    /// `global` allows and never for untyped receivers. Ambiguity yields no edge,
+    /// and so does a std method name on an untyped Rust receiver.
     fn resolve(
         &mut self,
-        target: &str,
-        hint: Option<&str>,
-        member: bool,
+        q: Query,
         ctx: &FileCtx,
         accept: &dyn Fn(NodeKind) -> bool,
         global: &dyn Fn(NodeIndex) -> bool,
     ) -> Option<NodeIndex> {
         let g = self.g;
-        let trusted = hint.filter(|h| !member || ctx.known.contains(h));
+        let Query {
+            target,
+            hint,
+            member,
+            typed,
+        } = q;
+        let trusted = hint.filter(|h| typed || !member || ctx.known.contains(h));
         // Rust has no `value.free_function()`. Elsewhere the receiver may be an aliased module.
         let guessed = member && trusted.is_none() && ctx.lang == Lang::Rust;
         // `Vec::len` is the std method even when a project trait gives `Vec` a `len`,
@@ -1293,6 +1342,7 @@ mod tests {
     use petgraph::visit::{EdgeRef, IntoEdgeReferences};
 
     use super::*;
+    use crate::extract::extract;
     use crate::lang::Lang;
 
     fn build(files: &[(&str, &str)]) -> CodeGraph {
@@ -1449,7 +1499,7 @@ mod tests {
             ),
             (
                 "b.rs",
-                "use crate::a::A;\nfn run(x: X) { x.clone(); x.items.len(); x.gather(); x.save(); }",
+                "use crate::a::A;\nfn run() { let x = A; x.clone(); x.items.len(); x.gather(); x.save(); }",
             ),
         ]);
         assert_eq!(
@@ -1762,6 +1812,40 @@ mod tests {
             ),
         ]);
         assert_eq!(edges(&g, EdgeKind::Implements), [pair("s.rs#S", "t.rs#Tr")]);
+    }
+
+    #[test]
+    fn typed_rust_receivers_resolve_strictly() {
+        let g = build(&[
+            (
+                "src/a.rs",
+                "pub struct Tensor;\nimpl Tensor { pub fn new() -> Self { Tensor } pub fn save(&self) {} }\n\
+                 pub struct Other;\nimpl Other { pub fn save(&self) {} }\n\
+                 pub struct Holder { pub tensor: Tensor }\n\
+                 impl Holder { pub fn run(&self) { self.tensor.save(); } }",
+            ),
+            (
+                "src/b.rs",
+                "use crate::a::Tensor;\nuse crate::a::Tensor as T;\n\
+                 fn param(x: Tensor) { x.save(); }\n\
+                 fn annotated() { let x: Tensor = Tensor::new(); x.save(); }\n\
+                 fn constructed() { let x = Tensor::new(); x.save(); }\n\
+                 fn aliased(x: T) { x.save(); }\n\
+                 fn unknown(x: Missing) { x.save(); }",
+            ),
+        ]);
+        assert_eq!(
+            edges(&g, EdgeKind::Calls),
+            [
+                pair("src/a.rs#Holder::run", "src/a.rs#Tensor::save"),
+                pair("src/b.rs#aliased", "src/a.rs#Tensor::save"),
+                pair("src/b.rs#annotated", "src/a.rs#Tensor::new"),
+                pair("src/b.rs#annotated", "src/a.rs#Tensor::save"),
+                pair("src/b.rs#constructed", "src/a.rs#Tensor::new"),
+                pair("src/b.rs#constructed", "src/a.rs#Tensor::save"),
+                pair("src/b.rs#param", "src/a.rs#Tensor::save"),
+            ]
+        );
     }
 
     #[test]
