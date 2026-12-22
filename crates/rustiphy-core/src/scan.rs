@@ -1,5 +1,7 @@
+use std::collections::BTreeMap;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ignore::{Walk, WalkBuilder};
@@ -7,9 +9,9 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
-use crate::extract::{FileFacts, extract_with};
+use crate::extract::FileFacts;
 use crate::jsconfig::JsAliases;
-use crate::lang::Lang;
+use crate::lang::{Engine, Lang, LanguageRegistry};
 
 /// Files above this size are skipped: almost always generated or minified.
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -36,10 +38,13 @@ pub const EXCLUDED_DIRS: &[&str] = &[
 /// Minified bundles and type declarations: generated, and costly in tokens for no insight.
 const GENERATED_SUFFIXES: &[&str] = &[".min.js", ".min.mjs", ".min.cjs", ".bundle.js", ".d.ts"];
 
-/// JavaScript above this size with lines this long on average is a bundle,
+/// Text above this size with lines this long on average is a bundle,
 /// whatever its name (`index-D2taHmyB.js`).
 const MINIFIED_MIN_BYTES: usize = 10 * 1024;
 const MINIFIED_AVG_LINE: usize = 500;
+
+/// A NUL byte this early means the file is not text.
+const BINARY_PROBE: usize = 8 * 1024;
 
 /// A file's size and modification time, used to skip re-reading unchanged files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,43 +69,115 @@ impl Stamp {
     }
 }
 
+/// Why a file that could hold code is not in the graph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum SkipReason {
+    TooLarge,
+    Minified,
+    Generated,
+    Binary,
+    Unrecognized,
+}
+
+impl SkipReason {
+    fn of(e: &CoreError) -> Option<Self> {
+        Some(match e {
+            CoreError::TooLarge { .. } => Self::TooLarge,
+            CoreError::Minified { .. } => Self::Minified,
+            CoreError::Generated { .. } => Self::Generated,
+            CoreError::Binary { .. } => Self::Binary,
+            CoreError::Unrecognized { .. } => Self::Unrecognized,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TooLarge => "too large",
+            Self::Minified => "minified",
+            Self::Generated => "generated",
+            Self::Binary => "binary",
+            Self::Unrecognized => "not code",
+        }
+    }
+}
+
+/// A file left out, with its disk state so it is not read again until it changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Skipped {
+    pub reason: SkipReason,
+    pub(crate) stamp: Option<Stamp>,
+}
+
+impl Skipped {
+    /// `None` when `e` is a failure rather than a decision.
+    pub(crate) fn of(e: &CoreError, stamp: Option<Stamp>) -> Option<Self> {
+        SkipReason::of(e).map(|reason| Self { reason, stamp })
+    }
+}
+
 /// Result of a repository scan. `files` is sorted by path; per-file failures
 /// land in `errors` instead of aborting the scan.
 #[derive(Debug, Default)]
 pub struct Scan {
     pub files: Vec<FileFacts>,
     pub errors: Vec<CoreError>,
+    pub skipped: BTreeMap<String, Skipped>,
+    pub registry: Arc<LanguageRegistry>,
 }
 
-/// A supported file found by the walker.
+/// A file that may hold code, found by the walker.
 #[derive(Debug, Clone)]
 pub struct SourceFile {
     /// Root-relative, `/`-separated.
     pub rel: String,
     pub abs: PathBuf,
-    pub lang: Lang,
 }
 
 /// Walks `root` honoring `.gitignore`/`.ignore` and [`EXCLUDED_DIRS`], then parses supported files in parallel.
 pub fn scan(root: &Path) -> Result<Scan, CoreError> {
-    let (found, mut errors) = source_files(root)?;
+    let registry = LanguageRegistry::load(root)?;
+    let (found, mut errors) = source_files(root, &registry)?;
     let aliases = JsAliases::load(root);
-    let results: Vec<Result<FileFacts, CoreError>> = found
+    let results: Vec<(String, Option<Stamp>, Result<FileFacts, CoreError>)> = found
         .into_par_iter()
-        .map(|f| load_with(&f.rel, &f.abs, f.lang, Some(&aliases)))
+        .map(|f| {
+            // Stat before reading: a write in between leaves an older stamp, which only costs a re-read.
+            let stamp = fs::metadata(&f.abs).ok().as_ref().and_then(Stamp::of);
+            let facts = read_text(&f.abs)
+                .and_then(|text| facts_of(&f.rel, &f.abs, &text, &registry, Some(&aliases)));
+            (f.rel, stamp, facts)
+        })
         .collect();
     let mut files = Vec::with_capacity(results.len());
-    for r in results {
-        match r {
-            Ok(f) => files.push(f),
-            Err(e) => errors.push(e),
+    let mut skipped = BTreeMap::new();
+    for (rel, stamp, facts) in results {
+        match facts {
+            Ok(f) => files.push(FileFacts { stamp, ..f }),
+            Err(e) => {
+                let skip = Skipped::of(&e, stamp);
+                skipped.extend(skip.map(|s| (rel, s)));
+                // Files that were never code are only counted.
+                if skip.is_none_or(|s| s.reason <= SkipReason::Minified) {
+                    errors.push(e);
+                }
+            }
         }
     }
-    Ok(Scan { files, errors })
+    Ok(Scan {
+        files,
+        errors,
+        skipped,
+        registry,
+    })
 }
 
-/// Lists supported files under `root`, sorted by relative path, without reading them.
-pub fn source_files(root: &Path) -> Result<(Vec<SourceFile>, Vec<CoreError>), CoreError> {
+/// Lists the files under `root` that may hold code, sorted by relative path,
+/// without reading them.
+pub fn source_files(
+    root: &Path,
+    registry: &LanguageRegistry,
+) -> Result<(Vec<SourceFile>, Vec<CoreError>), CoreError> {
     if !root.is_dir() {
         return Err(CoreError::Io {
             path: root.to_path_buf(),
@@ -121,14 +198,10 @@ pub fn source_files(root: &Path) -> Result<(Vec<SourceFile>, Vec<CoreError>), Co
             continue;
         }
         let rel = relative(root, entry.path());
-        if is_excluded(&rel) {
-            continue;
-        }
-        if let Some(lang) = Lang::from_path(entry.path()) {
+        if !is_excluded(&rel) && registry.is_candidate(&rel) {
             found.push(SourceFile {
                 rel,
                 abs: entry.into_path(),
-                lang,
             });
         }
     }
@@ -178,13 +251,37 @@ fn walker(root: &Path, only: Option<String>) -> Walk {
 }
 
 fn is_minified(abs: &Path, bytes: &[u8]) -> bool {
-    Lang::from_path(abs) == Some(Lang::JavaScript)
+    let formatted = Lang::from_path(abs).is_some_and(|l| l.is_core() && l != Lang::JAVASCRIPT);
+    !formatted
         && bytes.len() >= MINIFIED_MIN_BYTES
         && bytes.len() / bytes.split(|&b| b == b'\n').count() >= MINIFIED_AVG_LINE
 }
 
-/// Reads a source file, rejecting files above [`MAX_FILE_BYTES`] and minified bundles.
+/// Whether the head of a file says a tool wrote it.
+fn is_generated(src: &str) -> bool {
+    let mut end = src.len().min(1024);
+    while !src.is_char_boundary(end) {
+        end -= 1;
+    }
+    let head = &src[..end];
+    head.contains("@generated")
+        || head.contains("DO NOT EDIT") && head.to_ascii_lowercase().contains("generated")
+}
+
+/// A file as text.
+pub(crate) struct Text {
+    pub(crate) src: String,
+    /// Some bytes were not UTF-8 and got replaced.
+    lossy: bool,
+}
+
+/// Reads a source file, rejecting binaries, files above [`MAX_FILE_BYTES`] and
+/// minified bundles.
 pub fn read_source(abs: &Path) -> Result<String, CoreError> {
+    read_text(abs).map(|t| t.src)
+}
+
+pub(crate) fn read_text(abs: &Path) -> Result<Text, CoreError> {
     let io = |source| CoreError::Io {
         path: abs.to_path_buf(),
         source,
@@ -196,32 +293,50 @@ pub fn read_source(abs: &Path) -> Result<String, CoreError> {
         });
     }
     let bytes = fs::read(abs).map_err(io)?;
+    if bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
+        return Err(CoreError::Binary {
+            path: abs.to_path_buf(),
+        });
+    }
     if is_minified(abs, &bytes) {
         return Err(CoreError::Minified {
             path: abs.to_path_buf(),
         });
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(match String::from_utf8(bytes) {
+        Ok(src) => Text { src, lossy: false },
+        Err(e) => Text {
+            src: String::from_utf8_lossy(e.as_bytes()).into_owned(),
+            lossy: true,
+        },
+    })
 }
 
-/// Reads and extracts one file. `rel` becomes the node path.
-pub fn load(rel: &str, abs: &Path, lang: Lang) -> Result<FileFacts, CoreError> {
-    load_with(rel, abs, lang, None)
-}
-
-fn load_with(
+/// Extracts one file already read, or says why it is left out.
+pub(crate) fn facts_of(
     rel: &str,
     abs: &Path,
-    lang: Lang,
+    text: &Text,
+    registry: &LanguageRegistry,
     aliases: Option<&JsAliases>,
 ) -> Result<FileFacts, CoreError> {
-    // Stat before reading: a write in between leaves an older stamp, which only costs a re-read.
-    let stamp = fs::metadata(abs).ok().as_ref().and_then(Stamp::of);
-    let src = read_source(abs)?;
-    let mut facts = extract_with(rel, lang, &src, aliases).ok_or_else(|| CoreError::Parse {
-        path: abs.to_path_buf(),
-    })?;
-    facts.stamp = stamp;
+    let path = || abs.to_path_buf();
+    let lang = registry
+        .detect(rel, &text.src)
+        .ok_or_else(|| CoreError::Unrecognized { path: path() })?;
+    // A parser recovers from a few odd bytes; text patterns must not guess on them.
+    if text.lossy && registry.engine(lang) != Engine::TreeSitter {
+        return Err(CoreError::Binary { path: path() });
+    }
+    if !lang.is_core() && is_generated(&text.src) {
+        return Err(CoreError::Generated { path: path() });
+    }
+    let facts = registry
+        .extract(rel, lang, &text.src, aliases)
+        .ok_or_else(|| CoreError::Parse { path: path() })?;
+    if !registry.knows(lang) && facts.nodes.len() == 1 {
+        return Err(CoreError::Unrecognized { path: path() });
+    }
     Ok(facts)
 }
 

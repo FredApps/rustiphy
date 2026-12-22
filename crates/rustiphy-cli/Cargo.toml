@@ -14,6 +14,17 @@ categories = ["command-line-utilities", "development-tools"]
 name = "rustiphy"
 path = "src/main.rs"
 
+[features]
+default = ["lang-systems", "lang-jvm-dotnet", "lang-scripting", "lang-web", "lang-infra"]
+lang-systems = ["rustiphy-core/lang-systems"]
+lang-jvm-dotnet = ["rustiphy-core/lang-jvm-dotnet"]
+lang-scripting = ["rustiphy-core/lang-scripting"]
+lang-web = ["rustiphy-core/lang-web"]
+lang-infra = ["rustiphy-core/lang-infra"]
+lang-large = ["rustiphy-core/lang-large"]
+lang-config = ["rustiphy-core/lang-config"]
+lang-all = ["rustiphy-core/lang-all"]
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true

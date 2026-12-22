@@ -67,7 +67,7 @@ impl<'s> Values<'s> {
         }
         let name = text(n, src);
         let constant = is_constant_name(name);
-        if !(lang == Lang::Rust && constant) && binds(at, frames) {
+        if !(lang == Lang::RUST && constant) && binds(at, frames) {
             if scope.local {
                 self.bound.insert((id, name));
             }

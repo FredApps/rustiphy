@@ -51,7 +51,7 @@ pub fn load(root: &Path) -> Result<(CodeGraph, Option<GraphStore>)> {
                 // the owner is still writing its first index, or uses another schema.
                 if store.is_writable() {
                     let scan = scan(root)?;
-                    let g = CodeGraph::build(&scan.files);
+                    let g = CodeGraph::from_scan(&scan);
                     store.save_full_graph(&g, root)?;
                     return Ok((g, Some(store)));
                 }
@@ -60,5 +60,5 @@ pub fn load(root: &Path) -> Result<(CodeGraph, Option<GraphStore>)> {
         }
     }
     let scan = scan(root)?;
-    Ok((CodeGraph::build(&scan.files), None))
+    Ok((CodeGraph::from_scan(&scan), None))
 }

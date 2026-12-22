@@ -1,0 +1,7 @@
+title = "x"
+[package]
+name = "a"
+[[bin]]
+name = "b"
+[tool.x]
+y = 1

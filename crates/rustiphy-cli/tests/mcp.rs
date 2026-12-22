@@ -414,3 +414,64 @@ fn processes_share_the_index() {
     let cold = CodeGraph::build(&scan(root).unwrap().files);
     assert_eq!(edges(&stored), edges(&cold));
 }
+
+/// Text-analyzed and custom languages answer like the others, and follow edits
+/// of files and of `rustiphy.toml` while the server runs.
+#[test]
+fn other_languages_are_served_and_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("a.rs"), "pub fn rusty() {}\n").unwrap();
+    fs::write(
+        root.join("vault.sol"),
+        "contract Vault {\n    function deposit(uint a) public {\n        fee(a);\n    }\n\n    function fee(uint a) internal {\n        total += a;\n    }\n}\n",
+    )
+    .unwrap();
+    fs::write(root.join("job.acme"), "job deploy {\n  step\n}\n").unwrap();
+    let mut c = Client::start(root);
+    c.initialize();
+
+    let (err, src) = c.call("get_symbol_source", json!({"symbol": "Vault.fee"}));
+    assert!(!err, "{src:?}");
+    assert_eq!(
+        src[0],
+        "    function fee(uint a) internal {\n        total += a;\n    }"
+    );
+    assert!(
+        src[1].starts_with("[source] vault.sol:6-8 (method, 3 lines)"),
+        "{src:?}"
+    );
+    let (_, callers) = c.call("find_callers", json!({"symbol": "Vault.fee"}));
+    assert!(
+        callers[0].contains("function deposit(uint a) public"),
+        "{callers:?}"
+    );
+    let (err, skeleton) = c.call(
+        "get_file_skeleton",
+        json!({"file": "vault.sol", "focus_symbols": ["Vault.fee"]}),
+    );
+    assert!(!err, "{skeleton:?}");
+    assert!(
+        skeleton[0].contains("deposit(uint a) public { ... }"),
+        "{skeleton:?}"
+    );
+    assert!(skeleton[0].contains("total += a;"), "{skeleton:?}");
+    let (_, scoped) = c.call(
+        "search_symbols",
+        json!({"query": "fee", "lang": "solidity"}),
+    );
+    assert!(scoped[0].contains("matches=1 "), "{scoped:?}");
+
+    fs::write(
+        root.join("rustiphy.toml"),
+        "[[language]]\nid = \"acme\"\nextensions = [\"acme\"]\nblocks = \"braces\"\n\n[language.definitions]\nfunction = ['^job (?P<name>\\w+)']\n",
+    )
+    .unwrap();
+    c.wait_for("deploy");
+    let (err, src) = c.call("get_symbol_source", json!({"symbol": "deploy"}));
+    assert!(!err, "{src:?}");
+    assert_eq!(src[0], "job deploy {\n  step\n}");
+
+    fs::write(root.join("tool.nim"), "proc fresh() =\n  echo 1\n").unwrap();
+    c.wait_for("fresh");
+}

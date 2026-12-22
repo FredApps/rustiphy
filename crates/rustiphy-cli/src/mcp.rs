@@ -22,11 +22,11 @@ use rmcp::{
 use rustiphy_compact::dsl::{Summaries, kind_label};
 use rustiphy_compact::map::{SearchFilter, architecture_map, search_symbols};
 use rustiphy_compact::{
-    SliceQuery, TraversalDirection, count_tokens, skeletonize_file, slice_subgraph,
+    SliceQuery, TraversalDirection, count_tokens, skeletonize_with, slice_subgraph,
     truncate_to_budget,
 };
 use rustiphy_core::scan::read_source;
-use rustiphy_core::{CodeGraph, GraphStore, Lang, Node, reconcile, sync_paths};
+use rustiphy_core::{CodeGraph, GraphStore, LanguageRegistry, Node, reconcile, sync_paths};
 use rustiphy_llm::cached_summaries;
 use serde::Deserialize;
 
@@ -144,7 +144,7 @@ struct SearchParams {
     limit: Option<usize>,
     #[schemars(description = "Only files under this path prefix, such as crates/core/")]
     path: Option<String>,
-    #[schemars(description = "Only this language or extension: rust, python, ts, js, tsx")]
+    #[schemars(description = "Only this language or extension: rust, python, ts, go, cs")]
     lang: Option<String>,
 }
 
@@ -263,14 +263,19 @@ impl RustiphyMcp {
         let Some(abs) = inside(&root, &p.file) else {
             return fail(format!("{} is not a file inside the repository", p.file));
         };
-        let Some(lang) = Lang::from_path(&abs) else {
-            return fail(format!("unsupported file type: {}", p.file));
+        let registry = match LanguageRegistry::load(&root) {
+            Ok(r) => r,
+            Err(e) => return fail(e.to_string()),
         };
         let src = match read_source(&abs) {
             Ok(src) => src,
             Err(e) => return fail(e.to_string()),
         };
-        match skeletonize_file(&src, lang, &p.focus_symbols.unwrap_or_default()) {
+        let lang = registry.detect(&p.file.replace('\\', "/"), &src);
+        let Some(lang) = lang.filter(|_| registry.is_candidate(&p.file)) else {
+            return fail(format!("unsupported file type: {}", p.file));
+        };
+        match skeletonize_with(&registry, &src, lang, &p.focus_symbols.unwrap_or_default()) {
             Ok(r) => {
                 let (code, omitted) = truncate_to_budget(&r.code, budget(p.token_budget, 3000));
                 let mut note = format!(

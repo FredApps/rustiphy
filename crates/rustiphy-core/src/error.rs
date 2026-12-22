@@ -14,6 +14,14 @@ pub enum CoreError {
     TooLarge { path: PathBuf, limit: u64 },
     #[error("{path} skipped: minified bundle")]
     Minified { path: PathBuf },
+    #[error("{path} skipped: binary or not UTF-8")]
+    Binary { path: PathBuf },
+    #[error("{path} skipped: generated file")]
+    Generated { path: PathBuf },
+    #[error("{path} skipped: no known language or definition")]
+    Unrecognized { path: PathBuf },
+    #[error("{path}: {reason}")]
+    Config { path: PathBuf, reason: String },
     #[error("{path}: tree-sitter could not parse the file")]
     Parse { path: PathBuf },
     #[error("the index is open in another rustiphy process, which is its only writer")]

@@ -1,14 +1,14 @@
 //! Keeping an in-memory graph, and optionally its store, in line with the disk.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::error::CoreError;
 use crate::graph::{CodeGraph, UpdateStats};
 use crate::jsconfig::JsAliases;
-use crate::lang::Lang;
-use crate::scan::{is_excluded, relative, source_files};
+use crate::lang::LanguageRegistry;
+use crate::scan::{is_excluded, relative, scan, source_files};
 use crate::storage::GraphStore;
 
 /// One file brought up to date.
@@ -55,8 +55,43 @@ pub fn reconcile(
     store: Option<&GraphStore>,
     root: &Path,
 ) -> Result<SyncReport, CoreError> {
+    let registry = LanguageRegistry::load(root)?;
+    if registry.fingerprint() != graph.extracted_with {
+        return rebuild(graph, store, root);
+    }
+    graph.registry = registry;
     let targets = all_targets(graph, root)?;
     sync_batch(graph, store, root, targets)
+}
+
+/// Extracts everything again: the languages themselves changed.
+fn rebuild(
+    graph: &mut CodeGraph,
+    store: Option<&GraphStore>,
+    root: &Path,
+) -> Result<SyncReport, CoreError> {
+    let started = Instant::now();
+    let scan = scan(root)?;
+    let fresh = CodeGraph::from_scan(&scan);
+    if let Some(store) = store.filter(|s| s.is_writable()) {
+        store.replace(&fresh, root)?;
+    }
+    let paths: BTreeSet<&str> = graph.files().chain(fresh.files()).collect();
+    let changed = paths
+        .into_iter()
+        .filter(|p| !graph.same_file(&fresh, p))
+        .map(|p| FileSync {
+            rel: p.to_owned(),
+            present: fresh.has_file(p),
+            stats: UpdateStats::default(),
+            took: started.elapsed(),
+        })
+        .collect();
+    *graph = fresh;
+    Ok(SyncReport {
+        changed,
+        errors: scan.errors,
+    })
 }
 
 /// Applies the paths reported by a file watcher as one batch. Each may be a
@@ -79,6 +114,9 @@ pub fn sync_paths<'a>(
         if rel.is_empty() || is_excluded(&rel) {
             continue;
         }
+        if rel == crate::config::FILE_NAME {
+            return reconcile(graph, store, root);
+        }
         if matches!(rel.rsplit('/').next(), Some(".gitignore" | ".ignore")) {
             // New ignore rules can add or drop any file.
             targets = all_targets(graph, root)?;
@@ -89,7 +127,10 @@ pub fn sync_paths<'a>(
             // A directory created or moved in brings files that get no event of their own.
             let files = match &mut listed {
                 Some(files) => files,
-                None => listed.insert(source_files(root)?.0.into_iter().map(|f| f.rel).collect()),
+                None => {
+                    let found = source_files(root, &graph.registry)?.0;
+                    listed.insert(found.into_iter().map(|f| f.rel).collect())
+                }
             };
             targets.extend(
                 files
@@ -100,11 +141,11 @@ pub fn sync_paths<'a>(
         } else if !abs.exists() {
             targets.extend(
                 graph
-                    .files()
+                    .tracked()
                     .filter(|p| *p == rel || p.starts_with(&prefix))
                     .map(|p| (p.to_owned(), true)),
             );
-        } else if Lang::from_path(abs).is_some() {
+        } else if graph.registry.is_candidate(&rel) {
             targets.insert(rel, true);
         }
     }
@@ -114,8 +155,9 @@ pub fn sync_paths<'a>(
 /// Every file on disk, plus the indexed ones the walk no longer lists (`false`).
 fn all_targets(graph: &CodeGraph, root: &Path) -> Result<BTreeMap<String, bool>, CoreError> {
     let mut targets: BTreeMap<String, bool> =
-        graph.files().map(|p| (p.to_owned(), false)).collect();
-    targets.extend(source_files(root)?.0.into_iter().map(|f| (f.rel, true)));
+        graph.tracked().map(|p| (p.to_owned(), false)).collect();
+    let found = source_files(root, &graph.registry)?.0;
+    targets.extend(found.into_iter().map(|f| (f.rel, true)));
     Ok(targets)
 }
 
@@ -157,7 +199,9 @@ fn sync_batch(
     graph.refresh_communities(&mut total);
     // A reader leaves the index to the process that owns it.
     if let Some(store) = store.filter(|s| s.is_writable()) {
-        total.delta.files.extend(graph.take_restamped().files);
+        let restamped = graph.take_restamped();
+        total.delta.files.extend(restamped.files);
+        total.delta.skipped.extend(restamped.skipped);
         store.apply(graph, &total)?;
     }
     Ok(report)

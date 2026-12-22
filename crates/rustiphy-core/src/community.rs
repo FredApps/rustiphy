@@ -187,7 +187,7 @@ mod tests {
     fn labels_cover_every_graph_node() {
         let facts = crate::extract::extract(
             "a.py",
-            crate::lang::Lang::Python,
+            crate::lang::Lang::PYTHON,
             "def a():\n    b()\ndef b():\n    a()\n",
         )
         .unwrap();

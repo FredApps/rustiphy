@@ -1,11 +1,13 @@
 //! `rustiphy build` and `rustiphy enrich`: the persisted index, plus optional local LLM summaries.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 use clap::Args;
-use rustiphy_core::scan::scan;
+use rustiphy_core::scan::{SkipReason, scan};
+use rustiphy_core::storage::SCHEMA_VERSION;
 use rustiphy_core::{CodeGraph, GraphStore, reconcile};
 use rustiphy_llm::{LlmConfig, enrich};
 
@@ -57,6 +59,9 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
         );
         return Ok(());
     }
+    if let Some(old) = store.outdated_schema()?.filter(|_| store.is_writable()) {
+        println!("[build] index schema {old} is outdated (now {SCHEMA_VERSION}), rebuilding");
+    }
     let mut g = match store.load_graph()? {
         Some(mut g) => {
             let report = reconcile(&mut g, Some(&store), &root)?;
@@ -75,6 +80,9 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
                 report.changed.len(),
                 ms(started)
             );
+            if !report.changed.is_empty() {
+                print_engines(&g);
+            }
             g
         }
         None => {
@@ -87,7 +95,7 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
             for e in &scan.errors {
                 eprintln!("[build] skipped: {e}");
             }
-            let g = CodeGraph::build(&scan.files);
+            let g = CodeGraph::from_scan(&scan);
             store.save_full_graph(&g, &root)?;
             println!(
                 "[build] indexed {} files ({} nodes, {} edges) in {:.1} ms",
@@ -96,6 +104,7 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
                 g.graph().edge_count(),
                 ms(started)
             );
+            print_engines(&g);
             g
         }
     };
@@ -103,6 +112,27 @@ pub async fn build(path: &Path, semantic: bool, llm: &LlmArgs) -> Result<()> {
         summarize(&mut g, &root, &store, &llm.config()).await?;
     }
     Ok(())
+}
+
+/// `[build] files: 40 tree-sitter, 2 heuristic | skipped: 1 binary`
+fn print_engines(g: &CodeGraph) {
+    let mut line: Vec<String> = Vec::new();
+    for (engine, n) in g.engines() {
+        line.push(format!("{n} {}", engine.as_str()));
+    }
+    let mut reasons: BTreeMap<SkipReason, usize> = BTreeMap::new();
+    for skip in g.skipped().values() {
+        *reasons.entry(skip.reason).or_default() += 1;
+    }
+    let skipped: Vec<String> = reasons
+        .iter()
+        .map(|(r, n)| format!("{n} {}", r.as_str()))
+        .collect();
+    let mut out = format!("[build] files: {}", line.join(", "));
+    if !skipped.is_empty() {
+        out.push_str(&format!(" | skipped: {}", skipped.join(", ")));
+    }
+    println!("{out}");
 }
 
 /// Summarizes an existing index without rebuilding it.

@@ -60,3 +60,51 @@ fn semantic_commands_fall_back_when_llm_is_offline() {
     assert!(dsl.contains("|fn|"), "{dsl}");
     assert!(!dsl.contains("|sum)"), "no summaries without an LLM");
 }
+
+#[test]
+fn build_reports_engines_and_languages_lists_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = root.to_str().unwrap();
+    write_repo(root);
+    fs::write(root.join("tool.nim"), "proc go() =\n  echo 1\n").unwrap();
+    fs::write(root.join("prose.zorg"), "only words\n").unwrap();
+    let config = "[[language]]\nid = \"acme\"\nextensions = [\"acme\"]\nblocks = \"braces\"\n\n[language.definitions]\nfunction = ['^job (?P<name>\\w+)']\n";
+    fs::write(root.join("rustiphy.toml"), config).unwrap();
+    fs::write(root.join("a.acme"), "job deploy {\n  ship it\n}\n").unwrap();
+
+    let build = rustiphy(&["build", path]);
+    let out = text(&build.stdout);
+    assert!(build.status.success(), "{}", text(&build.stderr));
+    assert!(
+        out.contains("1 user-config, 1 heuristic | skipped: 1 not code"),
+        "{out}"
+    );
+
+    let list = text(&rustiphy(&["languages", path]).stdout);
+    for row in [
+        "acme | custom | - | .acme",
+        "rust | tree-sitter | - | .rs",
+        "nim | fallback | - | .nim",
+    ] {
+        assert!(list.contains(row), "{row} in {list}");
+    }
+
+    let skeleton = rustiphy(&["skeleton", root.join("a.acme").to_str().unwrap()]);
+    assert_eq!(
+        text(&skeleton.stdout),
+        "job deploy { ... }\n",
+        "{}",
+        text(&skeleton.stderr)
+    );
+
+    fs::write(root.join("rustiphy.toml"), config.replace("+)", "+")).unwrap();
+    let broken = rustiphy(&["build", path]);
+    let err = text(&broken.stderr);
+    assert!(!broken.status.success());
+    assert!(
+        err.contains("rustiphy.toml") && err.contains("acme"),
+        "{err}"
+    );
+    assert!(!err.contains("panicked"), "{err}");
+}

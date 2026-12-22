@@ -1,11 +1,10 @@
 //! Repository-level views for agents: the architecture map and symbol search.
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use petgraph::Direction;
 use petgraph::stable_graph::NodeIndex;
-use rustiphy_core::{CodeGraph, Lang, Node, NodeKind};
+use rustiphy_core::{CodeGraph, Node, NodeKind};
 
 use crate::dsl::{self, Summaries, escape, kind_label, self_counting, signature};
 use crate::tokens::count_tokens;
@@ -133,20 +132,7 @@ impl SearchFilter<'_> {
     fn matches(&self, n: &Node) -> bool {
         self.kind.is_none_or(|k| kind_matches(n, k))
             && self.path.is_none_or(|p| n.path.starts_with(p))
-            && self.lang.is_none_or(|l| lang_matches(n, l))
     }
-}
-
-fn lang_matches(n: &Node, lang: &str) -> bool {
-    let ext = match lang.to_ascii_lowercase().as_str() {
-        "rust" => "rs".to_owned(),
-        "python" => "py".to_owned(),
-        "javascript" => "js".to_owned(),
-        "typescript" => "ts".to_owned(),
-        other => other.to_owned(),
-    };
-    let wanted = Lang::from_path(Path::new(&format!("f.{ext}")));
-    wanted.is_some() && wanted == Lang::from_path(Path::new(&n.path))
 }
 
 /// Case-insensitive search over names, qualified names and signatures.
@@ -157,9 +143,11 @@ pub fn search_symbols(g: &CodeGraph, query: &str, filter: SearchFilter, limit: u
     let query = query.trim();
     let lowered = query.to_lowercase();
     let words: Vec<&str> = lowered.split_whitespace().collect();
+    let lang = filter.lang.map(|l| g.registry().lookup(l));
     let mut hits: Vec<(u8, NodeIndex)> = g
         .nodes_by_id()
         .filter(|&ix| filter.matches(&graph[ix]))
+        .filter(|&ix| lang.is_none_or(|l| l == Some(g.lang_of(ix))))
         .filter_map(|ix| rank(&graph[ix], &words).map(|r| (r, ix)))
         .collect();
     hits.sort_by_key(|&(r, _)| r);

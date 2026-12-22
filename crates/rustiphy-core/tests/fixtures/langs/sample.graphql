@@ -1,0 +1,16 @@
+# Doc.
+# More.
+type User implements Node {
+  id: ID!
+  posts(first: Int): [Post]
+}
+
+interface Node { id: ID! }
+input NewUser { name: String }
+enum Role { ADMIN USER }
+union Result = User | Post
+scalar Date
+directive @auth on OBJECT
+
+query GetUser($id: ID!) { user(id: $id) { ...UserParts } }
+fragment UserParts on User { id }

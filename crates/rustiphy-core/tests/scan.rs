@@ -1,6 +1,6 @@
 use std::fs;
 
-use rustiphy_core::{CodeGraph, EdgeKind, scan};
+use rustiphy_core::{CodeGraph, EdgeKind, LanguageRegistry, scan};
 
 #[test]
 fn scans_supported_files_and_respects_gitignore() {
@@ -109,7 +109,7 @@ fn test_default_exclusions() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "fn x() {}").unwrap();
     }
-    let (files, errors) = scan::source_files(root).unwrap();
+    let (files, errors) = scan::source_files(root, &LanguageRegistry::builtin()).unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
     assert_eq!(rels, ["src/keep.rs"]);
@@ -144,7 +144,7 @@ fn test_generated_files_are_excluded() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "function x() {}").unwrap();
     }
-    let (files, _) = scan::source_files(root).unwrap();
+    let (files, _) = scan::source_files(root, &LanguageRegistry::builtin()).unwrap();
     let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
     assert_eq!(rels, ["src/app.ts"]);
 }

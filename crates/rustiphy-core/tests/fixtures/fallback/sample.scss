@@ -1,0 +1,10 @@
+@use "theme/colors";
+
+$gap: 4px;
+
+@mixin card($pad) {
+  padding: $pad;
+  .inner { color: red; }
+}
+
+.box { @include card($gap); }

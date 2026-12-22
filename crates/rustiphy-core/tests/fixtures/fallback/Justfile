@@ -1,0 +1,8 @@
+version := "1.0"
+
+# Builds.
+build target="release":
+    cargo build --profile {{target}}
+
+test: build
+    cargo test

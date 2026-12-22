@@ -11,17 +11,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, Metadata};
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::Arc;
 
 use petgraph::stable_graph::{EdgeIndex, NodeIndex, StableDiGraph};
 use rayon::prelude::*;
 
 use crate::error::CoreError;
-use crate::extract::{FileFacts, RawRef, RefSource, extract_with, hash};
+use crate::extract::{FileFacts, RawRef, RefSource, hash};
+use crate::grammar::{Bare, ImportStyle};
 use crate::imports::{Export, STAR, is_module, last_segment};
 use crate::jsconfig::JsAliases;
-use crate::lang::Lang;
+use crate::lang::{Engine, Lang, LanguageRegistry};
 use crate::model::{EdgeKind, Node, NodeKind};
-use crate::scan::Stamp;
+use crate::outline::{FILE, PACKAGE, SAME_DIR, join_path};
+use crate::scan::{Scan, Skipped, Stamp};
 use crate::{community, scan};
 
 /// Edge identity inside one in-memory graph.
@@ -164,6 +167,7 @@ const RUST_STD_METHODS: &[&str] = &[
 #[derive(Debug, Clone)]
 pub(crate) struct FileState {
     pub(crate) lang: Lang,
+    pub(crate) engine: Engine,
     /// File node first, then symbols in extraction order.
     pub(crate) nodes: Vec<NodeIndex>,
     pub(crate) contains: Vec<(usize, usize)>,
@@ -184,6 +188,14 @@ struct NameIndex {
 
 #[derive(Debug, Default)]
 pub struct CodeGraph {
+    /// Languages known for the repository.
+    pub(crate) registry: Arc<LanguageRegistry>,
+    /// Fingerprint of the registry the files were extracted with.
+    pub(crate) extracted_with: String,
+    /// Files left out of the graph, and why.
+    pub(crate) skipped: BTreeMap<String, Skipped>,
+    /// Entries of `skipped` that changed since they were last persisted.
+    skips_changed: BTreeSet<String>,
     graph: StableDiGraph<Node, EdgeKind>,
     /// Ordered, so community detection gets a canonical node order for free.
     ids: BTreeMap<String, NodeIndex>,
@@ -234,6 +246,7 @@ impl UpdateStats {
         self.delta.files.extend(other.delta.files);
         self.delta.nodes.extend(other.delta.nodes);
         self.delta.removed_nodes.extend(other.delta.removed_nodes);
+        self.delta.skipped.extend(other.delta.skipped);
     }
 }
 
@@ -244,6 +257,8 @@ pub struct Delta {
     /// Node ids to upsert.
     pub nodes: BTreeSet<String>,
     pub removed_nodes: BTreeSet<String>,
+    /// Skipped files to record, or to forget.
+    pub skipped: BTreeSet<String>,
 }
 
 impl CodeGraph {
@@ -252,6 +267,16 @@ impl CodeGraph {
     pub fn build(files: &[FileFacts]) -> Self {
         let mut g = Self::assemble(files.iter().cloned());
         g.communities = community::detect(&g);
+        g
+    }
+
+    /// [`Self::build`] for a scanned repository: later updates keep to its
+    /// languages and remember the files it left out.
+    pub fn from_scan(scan: &Scan) -> Self {
+        let mut g = Self::build(&scan.files);
+        g.extracted_with = scan.registry.fingerprint().to_owned();
+        g.registry = Arc::clone(&scan.registry);
+        g.skipped = scan.skipped.clone();
         g
     }
 
@@ -276,8 +301,10 @@ impl CodeGraph {
             free: HashSet::with_capacity(node_count / 4),
             langs: Vec::with_capacity(node_count),
             referrers: HashMap::with_capacity(ref_count.min(node_count)),
+            registry: LanguageRegistry::builtin(),
             ..Self::default()
         };
+        g.extracted_with = g.registry.fingerprint().to_owned();
         for f in files {
             g.register(f);
         }
@@ -338,6 +365,44 @@ impl CodeGraph {
         self.files.contains_key(rel)
     }
 
+    /// Indexed and skipped file paths.
+    pub(crate) fn tracked(&self) -> impl Iterator<Item = &str> {
+        self.files().chain(self.skipped.keys().map(String::as_str))
+    }
+
+    pub fn registry(&self) -> &LanguageRegistry {
+        &self.registry
+    }
+
+    /// Files left out of the graph, and why.
+    pub fn skipped(&self) -> &BTreeMap<String, Skipped> {
+        &self.skipped
+    }
+
+    /// Number of indexed files per engine, most precise first.
+    pub fn engines(&self) -> BTreeMap<Engine, usize> {
+        let mut out = BTreeMap::new();
+        for state in self.files.values() {
+            *out.entry(state.engine).or_default() += 1;
+        }
+        out
+    }
+
+    /// Language and engine of an indexed file.
+    pub fn file_language(&self, rel: &str) -> Option<(Lang, Engine)> {
+        self.files.get(rel).map(|s| (s.lang, s.engine))
+    }
+
+    /// Whether both graphs hold the same symbols for `rel`.
+    pub(crate) fn same_file(&self, other: &Self, rel: &str) -> bool {
+        let nodes = |g: &Self| {
+            let state = g.files.get(rel)?;
+            let nodes = state.nodes.iter().map(|&i| g.graph[i].clone());
+            Some((state.engine, nodes.collect::<Vec<_>>()))
+        };
+        nodes(self) == nodes(other)
+    }
+
     pub fn edge_id(&self, e: EdgeKey) -> EdgeId {
         (self.graph[e.0].id.clone(), e.2, self.graph[e.1].id.clone())
     }
@@ -364,10 +429,11 @@ impl CodeGraph {
         aliases: Option<&JsAliases>,
     ) -> Result<UpdateStats, CoreError> {
         let abs = root.join(rel);
-        let Some(lang) = Lang::from_path(Path::new(rel)) else {
+        if !self.registry.is_candidate(rel) {
             return Ok(self.drop_file(rel));
-        };
-        let known = self.files.contains_key(rel);
+        }
+        let indexed = self.files.contains_key(rel);
+        let known = indexed || self.skipped.contains_key(rel);
         let meta = fs::metadata(&abs).ok().filter(Metadata::is_file);
         let Some(meta) =
             meta.filter(|_| !scan::is_excluded(rel) && (known || scan::is_indexable(root, rel)))
@@ -375,20 +441,22 @@ impl CodeGraph {
             return Ok(self.drop_file(rel));
         };
         let stamp = Stamp::of(&meta);
-        if stamp.is_some() && self.files.get(rel).is_some_and(|s| s.stamp == stamp) {
+        let last = match self.files.get(rel) {
+            Some(state) => state.stamp,
+            None => self.skipped.get(rel).and_then(|s| s.stamp),
+        };
+        if stamp.is_some() && last == stamp {
             return Ok(UpdateStats::default());
         }
-        let src = match scan::read_source(&abs) {
-            Ok(src) => src,
-            Err(CoreError::TooLarge { .. } | CoreError::Minified { .. }) => {
-                return Ok(self.drop_file(rel));
-            }
+        let text = match scan::read_text(&abs) {
+            Ok(text) => text,
             Err(CoreError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
                 return Ok(self.drop_file(rel));
             }
-            Err(e) => return Err(e),
+            Err(e) => return self.skip_file(rel, e, stamp),
         };
-        if known && self.graph[self.files[rel].nodes[0]].hash == hash(&src) {
+        let src = &text.src;
+        if indexed && self.graph[self.files[rel].nodes[0]].hash == hash(src) {
             // Same content under a new stamp: remember it so the next run skips the read.
             self.state_mut(rel).stamp = stamp;
             self.restamped.insert(rel.to_owned());
@@ -402,16 +470,40 @@ impl CodeGraph {
                 &loaded
             }
         };
-        let mut facts =
-            extract_with(rel, lang, &src, Some(aliases)).ok_or(CoreError::Parse { path: abs })?;
+        let mut facts = match scan::facts_of(rel, &abs, &text, &self.registry, Some(aliases)) {
+            Ok(facts) => facts,
+            Err(e) => return self.skip_file(rel, e, stamp),
+        };
         facts.stamp = stamp;
+        self.forget_skip(rel);
         Ok(self.replace(rel, Some(facts)))
+    }
+
+    /// Drops `rel` and remembers why, or passes `e` on when it is a failure.
+    fn skip_file(
+        &mut self,
+        rel: &str,
+        e: CoreError,
+        stamp: Option<Stamp>,
+    ) -> Result<UpdateStats, CoreError> {
+        let skip = Skipped::of(&e, stamp).ok_or(e)?;
+        let st = self.drop_file(rel);
+        self.skipped.insert(rel.to_owned(), skip);
+        self.skips_changed.insert(rel.to_owned());
+        Ok(st)
+    }
+
+    fn forget_skip(&mut self, rel: &str) {
+        if self.skipped.remove(rel).is_some() {
+            self.skips_changed.insert(rel.to_owned());
+        }
     }
 
     /// Files whose stamp changed without their content, to persist. Empties the set.
     pub fn take_restamped(&mut self) -> Delta {
         Delta {
             files: std::mem::take(&mut self.restamped),
+            skipped: std::mem::take(&mut self.skips_changed),
             ..Delta::default()
         }
     }
@@ -425,6 +517,7 @@ impl CodeGraph {
 
     /// [`Self::remove_file`] without the community pass.
     pub(crate) fn drop_file(&mut self, rel: &str) -> UpdateStats {
+        self.forget_skip(rel);
         if self.files.contains_key(rel) {
             self.replace(rel, None)
         } else {
@@ -449,7 +542,7 @@ impl CodeGraph {
         ix
     }
 
-    fn lang_of(&self, ix: NodeIndex) -> Lang {
+    pub fn lang_of(&self, ix: NodeIndex) -> Lang {
         self.langs[ix.index()]
     }
 
@@ -488,6 +581,7 @@ impl CodeGraph {
             f.path,
             FileState {
                 lang: f.lang,
+                engine: f.engine,
                 nodes,
                 contains: f.contains,
                 refs: f.refs,
@@ -530,7 +624,7 @@ impl CodeGraph {
     }
 
     fn add_exporters(&mut self, path: &str, lang: Lang, exports: &[Export]) {
-        for e in exports.iter().filter(|_| lang == Lang::Rust) {
+        for e in exports.iter().filter(|_| lang == Lang::RUST) {
             match self.exporters.get_mut(&e.name) {
                 Some(set) => {
                     if !set.contains(path) {
@@ -758,6 +852,7 @@ impl CodeGraph {
                     path.to_owned(),
                     FileState {
                         lang: f.lang,
+                        engine: f.engine,
                         nodes,
                         contains: f.contains,
                         refs: f.refs,
@@ -861,6 +956,11 @@ fn free_flags(f: &FileFacts) -> Vec<bool> {
 /// What one file can see while resolving its refs.
 struct FileCtx<'g> {
     lang: Lang,
+    path: &'g str,
+    /// Dedicated extractor and rules; the others resolve through [`Resolver::placed`].
+    core: bool,
+    /// A bare call may reach the only free function of that name.
+    global: bool,
     local: HashMap<&'g str, Vec<NodeIndex>>,
     /// Local names plus imported names and modules: receivers named after
     /// these are types or modules, not untyped locals.
@@ -884,7 +984,7 @@ struct Resolver<'g, 'c> {
 impl<'g> Resolver<'g, '_> {
     fn file(&mut self, path: &str) -> BTreeSet<EdgeKey> {
         let g = self.g;
-        let state = &g.files[path];
+        let (path, state) = g.files.get_key_value(path).expect("file is registered");
         let mut out: BTreeSet<EdgeKey> = state
             .contains
             .iter()
@@ -892,6 +992,13 @@ impl<'g> Resolver<'g, '_> {
             .collect();
         let mut ctx = FileCtx {
             lang: state.lang,
+            path,
+            core: state.lang.is_core(),
+            global: state.lang.is_core()
+                || state.engine == Engine::TreeSitter
+                    && g.registry
+                        .query(state.lang)
+                        .is_some_and(|q| q.bare == Bare::Global),
             local: HashMap::new(),
             known: HashSet::new(),
             imported: BTreeSet::new(),
@@ -912,6 +1019,11 @@ impl<'g> Resolver<'g, '_> {
             if let Some(module) = &r.module {
                 ctx.known.insert(&r.target);
                 ctx.known.extend(r.hint.as_deref());
+                if !ctx.core {
+                    let to = self.placed(r, module, &ctx);
+                    ctx.imported.extend(to.map(|i| g.graph[i].path.as_str()));
+                    continue;
+                }
                 let files = self.module_files(module, ctx.lang);
                 if !files.is_empty() || module.starts_with('/') {
                     ctx.imported
@@ -982,9 +1094,12 @@ impl<'g> Resolver<'g, '_> {
 
     fn resolve_direct(&mut self, r: &'g RawRef, ctx: &FileCtx) -> Option<NodeIndex> {
         let g = self.g;
+        if let Some(module) = r.module.as_deref().filter(|_| !ctx.core) {
+            return self.placed(r, module, ctx);
+        }
         if let Some(module) = &r.module {
             let mut files = self.module_files(module, ctx.lang);
-            if files.is_empty() && ctx.lang == Lang::Python && r.kind == EdgeKind::Imports {
+            if files.is_empty() && ctx.lang == Lang::PYTHON && r.kind == EdgeKind::Imports {
                 // A package without `__init__.py`: only its submodules can be imported.
                 files = self.module_files(&format!("{module}/{}", r.target), ctx.lang);
             }
@@ -1001,8 +1116,16 @@ impl<'g> Resolver<'g, '_> {
             }
         }
         let global = |i: NodeIndex| match r.kind {
-            EdgeKind::Calls => g.free.contains(&i),
-            EdgeKind::Imports => matches!(g.graph[i].kind, NodeKind::File | NodeKind::Module),
+            // Without an import, a name inside a namespace is out of sight.
+            EdgeKind::Calls => {
+                let n = &g.graph[i];
+                ctx.global && g.free.contains(&i) && (ctx.core || n.qualified_name == n.name)
+            }
+            EdgeKind::Imports => match g.graph[i].kind {
+                NodeKind::Module => true,
+                NodeKind::File => ctx.core,
+                _ => false,
+            },
             _ => false,
         };
         let hint = r.hint.as_deref();
@@ -1022,16 +1145,105 @@ impl<'g> Resolver<'g, '_> {
         )
     }
 
+    /// Target of a reference that says where it lives: a file, a package laid
+    /// out as directories, or the directory of the file itself. Reads only the
+    /// nodes named by the reference, and never falls back to another place.
+    fn placed(&self, r: &RawRef, module: &str, ctx: &FileCtx) -> Option<NodeIndex> {
+        let g = self.g;
+        let named =
+            g.by_name(&r.target).iter().copied().filter(|&i| {
+                r.kind.accepts(g.graph[i].kind) && ctx.lang.imports_from(g.lang_of(i))
+            });
+        let path = |i: &NodeIndex| g.graph[*i].path.as_str();
+        let is_file = |i: &NodeIndex| g.graph[*i].kind == NodeKind::File;
+        if let Some(spec) = module.strip_prefix(FILE) {
+            let named: Vec<NodeIndex> = named
+                .filter(|i| r.kind != EdgeKind::Imports || is_file(i))
+                .collect();
+            let at = |full: &str| {
+                let hits = named.iter().filter(|i| names_file(path(i), full));
+                self.pick(hits.copied())
+            };
+            if let Some(exact) = spec.strip_prefix('/') {
+                return at(exact);
+            }
+            let near = join_path(ctx.path, spec).and_then(|p| at(&p));
+            return near.or_else(|| {
+                let hits = named.iter().filter(|i| ends_with_file(path(i), spec));
+                self.pick(hits.copied())
+            });
+        }
+        let query = g.registry.query(ctx.lang)?;
+        let hits: Vec<NodeIndex> = if module == SAME_DIR {
+            let top = |i: &NodeIndex| g.free.contains(i) || g.graph[*i].kind.is_type_scope();
+            named
+                .filter(|i| directory(path(i)) == directory(ctx.path) && top(i))
+                .collect()
+        } else {
+            let package = module.strip_prefix(PACKAGE)?;
+            named
+                .filter(|i| {
+                    let dir = directory(path(i));
+                    if query.imports == ImportStyle::Go {
+                        !dir.is_empty() && ends_with_path(package, dir)
+                    } else if query.mapped_packages {
+                        !dir.is_empty() && last_segment(dir) == last_segment(package)
+                    } else {
+                        ends_with_path(dir, package)
+                    }
+                })
+                .collect()
+        };
+        // `Repo.java` and its class share a name: the class is what is imported.
+        let symbols = hits.iter().copied().filter(|i| !is_file(i));
+        self.pick(symbols)
+            .or_else(|| self.pick(hits.iter().copied().filter(is_file)))
+    }
+
+    /// The one symbol `pool` stands for: overloads count as their first
+    /// definition, a type and its own constructors as the type.
+    fn pick(&self, pool: impl Iterator<Item = NodeIndex>) -> Option<NodeIndex> {
+        let node = |i: NodeIndex| &self.g.graph[i];
+        let mut pool: Vec<NodeIndex> = pool.collect();
+        pool.sort_by(|&a, &b| node(a).id.cmp(&node(b).id));
+        let types: Vec<NodeIndex> = pool
+            .iter()
+            .copied()
+            .filter(|&i| node(i).kind.is_type_scope())
+            .collect();
+        let first = match types.as_slice() {
+            [] => *pool.first()?,
+            [one] => *one,
+            _ => return None,
+        };
+        let main = node(first);
+        let same = |i: &NodeIndex| {
+            let n = node(*i);
+            n.path == main.path
+                && (n.qualified_name == main.qualified_name
+                    || !types.is_empty() && n.qualified_name.starts_with(&main.qualified_name))
+        };
+        pool.iter().all(same).then_some(first)
+    }
+
+    fn choose(&self, ctx: &FileCtx, pool: impl Iterator<Item = NodeIndex>) -> Option<NodeIndex> {
+        if ctx.core {
+            unique(pool)
+        } else {
+            self.pick(pool)
+        }
+    }
+
     /// Rust only: a name found nowhere directly may come from a `pub use`.
     fn resolve_reexport(&mut self, r: &'g RawRef, ctx: &FileCtx) -> Option<NodeIndex> {
-        if r.member || ctx.lang != Lang::Rust {
+        if r.member || ctx.lang != Lang::RUST {
             return None;
         }
         let g = self.g;
         let accept = |k| r.kind.accepts(k);
         // An import says where to look; a bare call must not pick among namesakes.
         let import = r.kind == EdgeKind::Imports;
-        let named = |&i: &NodeIndex| accept(g.graph[i].kind) && g.lang_of(i) == Lang::Rust;
+        let named = |&i: &NodeIndex| accept(g.graph[i].kind) && g.lang_of(i) == Lang::RUST;
         if ctx.local.contains_key(r.target.as_str())
             || !import && g.by_name(&r.target).iter().any(named)
         {
@@ -1120,7 +1332,7 @@ impl<'g> Resolver<'g, '_> {
         if hits.len() > before {
             return;
         }
-        if state.lang == Lang::Python && kind == EdgeKind::Imports {
+        if state.lang == Lang::PYTHON && kind == EdgeKind::Imports {
             let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
             if path.ends_with("__init__.py") {
                 let module = if dir.is_empty() {
@@ -1173,7 +1385,7 @@ impl<'g> Resolver<'g, '_> {
                             kind.accepts(n.kind)
                                 && n.kind != NodeKind::Method
                                 && !itself
-                                && g.lang_of(i) == Lang::Rust
+                                && g.lang_of(i) == Lang::RUST
                         })
                         .collect();
                     // Without a hint every wildcard is already visited here.
@@ -1207,18 +1419,20 @@ impl<'g> Resolver<'g, '_> {
         } = q;
         let trusted = hint.filter(|h| typed || !member || ctx.known.contains(h));
         // Rust has no `value.free_function()`. Elsewhere the receiver may be an aliased module.
-        let guessed = member && trusted.is_none() && ctx.lang == Lang::Rust;
+        let guessed = member && trusted.is_none() && ctx.lang == Lang::RUST;
         // `Vec::len` is the std method even when a project trait gives `Vec` a `len`,
         // unless the project defines its own `Vec`.
-        let std_type = ctx.lang == Lang::Rust
+        let std_type = ctx.lang == Lang::RUST
             && trusted.is_some_and(|h| {
-                RUST_STD_TYPES.binary_search(&h).is_ok() && g.by_name(h).is_empty()
+                let mut own = g.by_name(h).iter();
+                RUST_STD_TYPES.binary_search(&h).is_ok()
+                    && !own.any(|&i| g.lang_of(i) == Lang::RUST)
             });
         if (guessed || std_type) && RUST_STD_METHODS.binary_search(&target).is_ok() {
             return None;
         }
         // `f()` never names a method in Rust either.
-        let bare = !member && hint.is_none() && ctx.lang == Lang::Rust;
+        let bare = !member && hint.is_none() && ctx.lang == Lang::RUST;
         let ok = |i: &NodeIndex| {
             let n = &g.graph[*i];
             accept(n.kind)
@@ -1238,11 +1452,16 @@ impl<'g> Resolver<'g, '_> {
             let hinted: Vec<NodeIndex> = self.hinted(target, h).into_iter().filter(ok).collect();
             return match hinted.as_slice() {
                 [one] => Some(*one),
+                _ if !ctx.core => {
+                    let near = hinted.iter().copied().filter(|i| local.contains(i));
+                    self.pick(near)
+                        .or_else(|| self.pick(hinted.iter().copied()))
+                }
                 _ => unique(hinted.into_iter().filter(|i| local.contains(i))),
             };
         }
         if !local.is_empty() {
-            return unique(local.into_iter());
+            return self.choose(ctx, local.into_iter());
         }
         let imported: Vec<NodeIndex> = self
             .in_files(target, &ctx.imported)
@@ -1250,17 +1469,13 @@ impl<'g> Resolver<'g, '_> {
             .filter(ok)
             .collect();
         if !imported.is_empty() {
-            return unique(imported.into_iter());
+            return self.choose(ctx, imported.into_iter());
         }
         if member {
             return None;
         }
-        unique(
-            g.by_name(target)
-                .iter()
-                .copied()
-                .filter(|i| ok(i) && global(*i)),
-        )
+        let everywhere = g.by_name(target).iter().copied();
+        self.choose(ctx, everywhere.filter(|i| ok(i) && global(*i)))
     }
 
     fn index(&mut self, target: &str) -> Option<&NameIndex> {
@@ -1320,6 +1535,28 @@ impl<'g> Resolver<'g, '_> {
 fn unique(mut pool: impl Iterator<Item = NodeIndex>) -> Option<NodeIndex> {
     let first = pool.next()?;
     pool.next().is_none().then_some(first)
+}
+
+fn directory(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+/// Whether `path` is `tail` or ends with it at a segment boundary.
+fn ends_with_path(path: &str, tail: &str) -> bool {
+    path.strip_suffix(tail)
+        .is_some_and(|head| head.is_empty() || head.ends_with('/'))
+}
+
+/// Whether `spec` names the file `path`, with or without its extension.
+fn names_file(path: &str, spec: &str) -> bool {
+    path == spec || path.rsplit_once('.').is_some_and(|(stem, _)| stem == spec)
+}
+
+fn ends_with_file(path: &str, spec: &str) -> bool {
+    ends_with_path(path, spec)
+        || path
+            .rsplit_once('.')
+            .is_some_and(|(stem, _)| ends_with_path(stem, spec))
 }
 
 /// Cargo turns the dashes of a crate directory into underscores.
