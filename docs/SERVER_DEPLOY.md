@@ -226,9 +226,11 @@ Backup:
 ```sh
 docker compose stop
 docker run --rm -v rustiphy_rustiphy-data:/data:ro -v "$PWD":/backup debian:bookworm-slim \
-  cp /data/server.redb /backup/server.redb
+  install -m 600 /data/server.redb /backup/server.redb
 docker compose start
 ```
+
+The copy belongs to root and only root can read it.
 
 Restore:
 
@@ -239,7 +241,7 @@ docker run --rm -v rustiphy_rustiphy-data:/data -v "$PWD":/backup debian:bookwor
 docker compose start
 ```
 
-If `/data/orgs` was lost, sync every repository again after the restore.
+If `/data/orgs` was lost, sync every repository again after the restore. Until then the admin pages still show the last sync state.
 
 ## 13. Security notes and limits
 
