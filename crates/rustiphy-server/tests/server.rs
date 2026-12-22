@@ -1142,7 +1142,7 @@ async fn checkout_pages_are_static_and_change_nothing() {
     let op = t.sign_in(OPERATOR).await;
     t.org(&op, "acme", "free", &[]).await;
     let before = t.html(&op, "acme").await;
-    assert!(before.contains("team, 20 EUR per month"), "{before}");
+    assert!(before.contains("team, 25 EUR per month"), "{before}");
 
     let long = "a".repeat(65);
     for (path, id, shown) in [

@@ -173,7 +173,7 @@ A sync that passes a limit fails with the reason on the organization page. A fai
 
 | | free | pro | team |
 | --- | --- | --- | --- |
-| EUR per month | 0 | 10 | 20 |
+| EUR per month | 0 | 10 | 25 |
 | Members | 1 | 10 | 100 |
 | Repositories | 1 | 10 | 30 |
 | Workspaces | 1 | 10 | 30 |

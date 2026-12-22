@@ -252,7 +252,7 @@ Create an organization, a repository and an API key at `/admin`, then point the 
 | --- | --- | --- | --- | --- |
 | free | 0 | 1 | 1 repository, 1 workspace, no key or webhook | no |
 | pro | 10 | 10 | 10 | yes |
-| team | 20 | 100 | 30 | yes |
+| team | 25 | 100 | 30 | yes |
 
 The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_DEPLOY.md](docs/SERVER_DEPLOY.md). Paid plans can be sold through Polar: see the billing section of the same document.
 

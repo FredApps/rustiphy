@@ -31,7 +31,7 @@ impl Plan {
         match self {
             Self::Free => 0,
             Self::Pro => 10,
-            Self::Team => 20,
+            Self::Team => 25,
         }
     }
 
@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(limits(Plan::Free), [1, 1, 1, 0, 0]);
         assert_eq!(limits(Plan::Pro), [10; 5]);
         assert_eq!(limits(Plan::Team), [100, 30, 30, 30, 30]);
-        assert_eq!(Plan::ALL.map(Plan::euros_per_month), [0, 10, 20]);
+        assert_eq!(Plan::ALL.map(Plan::euros_per_month), [0, 10, 25]);
         assert_eq!(
             Edition::SelfHostedUnlimited.limit(Plan::Free, Resource::Repos),
             None
