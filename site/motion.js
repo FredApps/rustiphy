@@ -1,8 +1,11 @@
 // The controls of the page, and its scroll scenes where CSS has no scroll timelines.
-// Nothing here makes a request or stores anything.
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Escape closes whatever is pinned.
 const onEscape = (close) => addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+// Our own server asks GitHub.
+fetch('/stars.json').then((r) => r.json()).then(({ stargazers_count: n }) => {
+  if (n) document.querySelector('.stars').textContent = n + (n > 1 ? ' stars' : ' star');
+}, () => {});
 // For buttons that are drawings or text.
 const onPress = (el, run) => {
   el.addEventListener('click', run);
@@ -57,8 +60,8 @@ const onPress = (el, run) => {
   });
   blocks.addEventListener('pointerleave', () => tell());
 
-  // The blocks light up when they come into view.
-  if (!still && 'IntersectionObserver' in window) {
+  // The blocks light up on arrival.
+  if (!still) {
     blocks.classList.add('dark');
     new IntersectionObserver(([entry], seen) => {
       if (!entry.isIntersecting) return;

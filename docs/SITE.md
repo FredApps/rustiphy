@@ -2,7 +2,7 @@
 
 `site/` is the page of `rustiphy.xyz`: `index.html`, `style.css`, `motion.js`, the search and sharing files listed in `Search and AI`, and `_headers` (response headers, for Cloudflare Pages; `site-docker/nginx.conf` repeats them, so change both together). No build step, no external resource. Preview it by opening `site/index.html`.
 
-The scroll scenes (hero, `Three steps`, `Scale`, `Local CLI`, footer wordmark) are CSS keyframes on scroll timelines. `motion.js` (10,124 bytes, no dependency; keep it under 10,240) holds the plan tabs and the block captions of `Pricing`, the call graph of the hero, the stack and the cards of `Constant context`, the FAQ, the copy buttons of `Local CLI`, and the progress of the scenes, `--p`, in browsers without `animation-timeline`. It makes no request and stores nothing. With reduced motion, or without the script, the page rests in its final flat state.
+The scroll scenes (hero, `Three steps`, `Scale`, `Local CLI`, footer wordmark) are CSS keyframes on scroll timelines. `motion.js` (10,236 bytes, no dependency; keep it under 10,240) holds the plan tabs and the block captions of `Pricing`, the call graph of the hero, the stack and the cards of `Constant context`, the FAQ, the copy buttons of `Local CLI`, the star count of the footer, and the progress of the scenes, `--p`, in browsers without `animation-timeline`. The only request after the files of the page is `/stars.json`, on our own domain. It stores nothing. With reduced motion, or without the script, the page rests in its final flat state.
 
 The scroll writes `transform`; the pointer, the keyboard and clicks write `translate`, or act on an inner layer. Keep them apart, or they fight. Every hover rule sits in `@media (hover: hover) and (pointer: fine)`, so nothing sticks after a tap. `Escape` closes whatever is pinned or open, except the FAQ.
 
@@ -16,7 +16,7 @@ The sections, one by one:
 - `Local CLI`: `Copy` takes the four commands, a click or `Enter` on a line takes that one. The prompts, the roles (`data-role`) and the word `copied` are drawn by CSS, so they are never copied.
 - `FAQ`: native `details`. The script sets `.shut`, CSS animates the row of `.answer`, and `open` is removed once the row is flat, so it works the same in every browser.
 
-The three isometric drawings (the stack in `Scale`, the blocks in `Pricing`, the footer wordmark) are inline SVG in one 30 degree projection. In `Pricing`, one block is one hosted repository: 1 for free, 10 for pro, 30 for team. Redraw them if the limits change.
+The three isometric drawings (the stack in `Scale`, the blocks in `Pricing`, the footer wordmark) are inline SVG in one 30 degree projection. In `Pricing`, one block is one hosted repository: 1 for free, 10 for pro, 30 for team. Redraw them if the limits change. Each letter of the wordmark is its own group with its own SVG filter: under a mouse it ripples once and ends flat, with no script. Touch screens and `prefers-reduced-motion: reduce` leave it still.
 
 Prices and limits repeat `crates/rustiphy-server/src/plan.rs`: change both together. The slice shown at the top is a captured answer of `rustiphy query`, and the measurements are those of the README. The six files of the stack in `Scale` are drawn to scale from their o200k token counts, 28,646 in total, listed in `style.css`; the slice is drawn 3 times thicker, and the note under it says so.
 
@@ -61,7 +61,9 @@ ssh kiwwy@100.81.57.39 'cd rustiphy-site && docker compose -f site-docker/compos
 
 A new file in `site/` must also be added to `site-docker/Dockerfile` and `site-docker/Dockerfile.dockerignore`, or it is not published.
 
-Cloudflare keeps `style.css`, `motion.js` and the images for up to 4 hours. When one of them changes, also change its `?v=` value in `site/index.html` (the first 8 characters of its SHA-256; `og-image.png` appears twice), or visitors get the new page with the old files. Current values: `style.css?v=955c35d5`, `motion.js?v=fe0c4cf5`, `og-image.png?v=e561dcca`, `favicon.svg?v=d7529493` and `apple-touch-icon.png?v=2a0b5ea0`.
+`/stars.json` is the public answer of the GitHub API for the repository. Nginx asks for it at most once an hour, keeps the last good answer when GitHub fails, and sends nothing about the visitor. The browser only talks to `rustiphy.xyz`. When there is no answer, the footer shows no count. A host without this proxy, such as Cloudflare Pages, shows none either.
+
+Cloudflare keeps `style.css`, `motion.js` and the images for up to 4 hours. When one of them changes, also change its `?v=` value in `site/index.html` (the first 8 characters of its SHA-256; `og-image.png` appears twice), or visitors get the new page with the old files. Current values: `style.css?v=3e82b5dd`, `motion.js?v=758929fd`, `og-image.png?v=e561dcca`, `favicon.svg?v=d7529493` and `apple-touch-icon.png?v=2a0b5ea0`.
 
 ## Early access
 

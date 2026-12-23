@@ -573,6 +573,10 @@ footer .name { color: var(--ink); }
 @media (hover: hover) and (pointer: fine) {
   .source:hover { text-decoration: underline; }
 }
+/* Filled by motion.js from /stars.json. */
+.stars:empty { display: none; }
+.stars { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--seam); border-radius: var(--radius); font-size: 13px; white-space: nowrap; }
+.stars::before { content: ""; width: 12px; height: 12px; background: var(--amber-text); clip-path: polygon(50% 2%, 63% 36%, 99% 38%, 71% 60%, 81% 95%, 50% 75%, 19% 95%, 29% 60%, 1% 38%, 37% 36%); }
 .stamp { padding: 14px 16px; border: 1px dashed var(--edge); border-radius: var(--radius-card); background: var(--ground); color: var(--ink); }
 .stamp li { padding-block: 5px; font-size: 14px; }
 .stamp li:first-child { font-size: 15px; font-weight: 650; }
@@ -597,6 +601,14 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
 .front { fill: var(--ground); stroke: var(--ink); }
 .wordmark path.dots { fill: none; stroke: var(--ink); stroke-width: 4.4; stroke-linecap: round; vector-effect: none; }
 .wordmark path.lamp { stroke: var(--amber-text); stroke-width: 6.4; }
+.wordmark path.reach { fill: none; pointer-events: none; }
+/* A letter ripples under the pointer: its filter starts with the hover and ends flat. The delay lets it finish. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .wordmark { overflow: visible; }
+  .wordmark path.reach { pointer-events: all; }
+  .letter { transition: filter 0s 1.1s allow-discrete; }
+  .letter:has(+ .reach:hover) { filter: var(--warp); transition-delay: 0s; }
+}
 .wordmark { --lit: 26%; --shaded: 66%; }
 @media (prefers-color-scheme: dark) {
   .wordmark { --lit: 62%; --shaded: 28%; }
