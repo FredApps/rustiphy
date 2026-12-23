@@ -1,15 +1,15 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-    <img src="docs/assets/banner-light.svg" width="1200" alt="rustiphy. One live code graph. Every repo, every agent.">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/banner-dark.svg">
+    <img src="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/banner-light.svg" width="1200" alt="rustiphy. One live code graph. Every repo, every agent.">
   </picture>
 </p>
 <p align="center">
-  <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="28" alt="License: MIT"></a>
-  <a href="#languages"><img src="docs/assets/badge-languages.svg" height="28" alt="Languages: 24+"></a>
-  <img src="docs/assets/badge-no-llm.svg" height="28" alt="No LLM needed">
-  <a href="#agent-setup"><img src="docs/assets/badge-mcp.svg" height="28" alt="MCP server"></a>
-  <a href="https://rustiphy.xyz/"><img src="docs/assets/badge-website.svg" height="28" alt="Website: rustiphy.xyz"></a>
+  <a href="https://github.com/truekiwwy/rustiphy/blob/main/LICENSE"><img src="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/badge-license.svg" height="28" alt="License: MIT"></a>
+  <a href="#languages"><img src="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/badge-languages.svg" height="28" alt="Languages: 24+"></a>
+  <img src="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/badge-no-llm.svg" height="28" alt="No LLM needed">
+  <a href="#agent-setup"><img src="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/badge-mcp.svg" height="28" alt="MCP server"></a>
+  <a href="https://rustiphy.xyz/"><img src="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/badge-website.svg" height="28" alt="Website: rustiphy.xyz"></a>
 </p>
 
 # rustiphy
@@ -21,8 +21,8 @@ Official site: <https://rustiphy.xyz/>. The name is spelled with "ph": rustiphy 
 [Live site](https://rustiphy.xyz/) | [Benchmark](#why-rustiphy-benchmarks) | [Pricing](https://rustiphy.xyz/#pricing) | [Issues](https://github.com/truekiwwy/rustiphy/issues)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/slice-dark.svg">
-  <img src="docs/assets/slice-light.svg" width="1200" alt="The enqueue function with its 4 callers and 6 callees, in 504 of 900 tokens. Below, the architecture overview against graphify 0.9.132: 6.02x fewer tokens on kalyz-portal, 30.95x on LLM-Surgeon, 74.14x on mistral.rs.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/slice-dark.svg">
+  <img src="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/slice-light.svg" width="1200" alt="The enqueue function with its 4 callers and 6 callees, in 504 of 900 tokens. Below, the architecture overview against graphify 0.9.132: 6.02x fewer tokens on kalyz-portal, 30.95x on LLM-Surgeon, 74.14x on mistral.rs.">
 </picture>
 
 ## Why rustiphy? (Benchmarks)
@@ -96,13 +96,13 @@ cd rustiphy
 cargo install --path crates/rustiphy-cli
 ```
 
-From crates.io, an older release:
+From crates.io:
 
 ```sh
 cargo install rustiphy
 ```
 
-Release 0.1.0 is older than `main`: it reads Rust, Python, JavaScript and TypeScript only, and has no `serve`, `workspace` or `languages` command and no `get_symbol_source` tool.
+Use 0.1.1 or later. Release 0.1.0 is older: it reads Rust, Python, JavaScript and TypeScript only, and has no `serve`, `workspace` or `languages` command and no `get_symbol_source` tool.
 
 The binary goes to `~/.cargo/bin`.
 
@@ -355,7 +355,7 @@ Limits:
 - Repositories may not contain one another.
 - `view`, `watch` and `enrich` work on one repository.
 
-Measurements are in [docs/WORKSPACE_BENCHMARKS.md](docs/WORKSPACE_BENCHMARKS.md).
+Measurements are in [docs/WORKSPACE_BENCHMARKS.md](https://github.com/truekiwwy/rustiphy/blob/main/docs/WORKSPACE_BENCHMARKS.md).
 
 ### Server
 
@@ -381,7 +381,7 @@ Create an organization, a repository and an API key at `/admin`, then point the 
 
 The hosted server at `api.rustiphy.xyz` is in early access: the first month of pro or team is free, organizations are created by hand, and each later month is renewed by hand. Request access with a [GitHub issue](https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request). Issues are public: never post secrets, tokens, private repository names or payment proofs there.
 
-The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_DEPLOY.md](docs/SERVER_DEPLOY.md). Paid plans can be sold through Polar: see the billing section of the same document.
+The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_DEPLOY.md](https://github.com/truekiwwy/rustiphy/blob/main/docs/SERVER_DEPLOY.md). Paid plans can be sold through Polar: see the billing section of the same document.
 
 ### Index and performance
 
@@ -453,4 +453,4 @@ Override with flags or environment variables:
 
 The website sets no cookie and loads nothing from another domain: No trackers. No third party cookies. The local CLI works offline.
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/truekiwwy/rustiphy/blob/main/LICENSE).
