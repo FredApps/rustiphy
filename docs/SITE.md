@@ -2,9 +2,13 @@
 
 `site/` is the page of `rustiphy.xyz`: four static files, `index.html`, `style.css`, `motion.js` and `_headers` (response headers, for Cloudflare Pages; `site-docker/nginx.conf` repeats them, so change both together). No build step, no external resource. Preview it by opening `site/index.html`.
 
-The scroll scenes are CSS keyframes on scroll timelines. `motion.js` only acts in browsers without `animation-timeline`: it reads the layout and writes the progress of each scene in `--p`. It makes no request and stores nothing. With reduced motion, or without the script, the page rests in its final flat state.
+The scroll scenes (hero, `Three steps`, `Scale`, `Local CLI`, footer wordmark) are CSS keyframes on scroll timelines. `motion.js` (3.8 KB, no dependency) does three things: the plan tabs of `Pricing`, the `Copy` button of `Local CLI`, and the progress of the scenes, `--p`, in browsers without `animation-timeline`. It makes no request and stores nothing. With reduced motion, or without the script, the page rests in its final flat state.
 
-Prices and limits repeat `crates/rustiphy-server/src/plan.rs`: change both together. The slice shown at the top is a captured answer of `rustiphy query`, and the measurements are those of the README. The stack in `Scale` is drawn to scale from the o200k token counts of the six files in that slice, listed in `style.css`.
+The three isometric drawings (the stack in `Scale`, the blocks in `Pricing`, the footer wordmark) are inline SVG in one 30 degree projection. In `Pricing`, one block is one hosted repository: 1 for free, 10 for pro, 30 for team. Redraw them if the limits change.
+
+Prices and limits repeat `crates/rustiphy-server/src/plan.rs`: change both together. The slice shown at the top is a captured answer of `rustiphy query`, and the measurements are those of the README. The six files of the stack in `Scale` are drawn to scale from their o200k token counts, 28,646 in total, listed in `style.css`; the slice is drawn 3 times thicker, and the note under it says so.
+
+The table in `Side by side` and the list under it name other products. Every fact was checked on their own sites in December 2026: check them again, and change the date, before editing a line. Leave out what cannot be verified.
 
 ## Publish
 
@@ -22,7 +26,7 @@ ssh kiwwy@100.81.57.39 'cd rustiphy-site && docker compose -f site-docker/compos
 
 A new file in `site/` must also be added to `site-docker/Dockerfile` and `site-docker/Dockerfile.dockerignore`, or it is not published.
 
-Cloudflare keeps `style.css` and `motion.js` for up to 4 hours. When one of them changes, also change the `?v=` value of its link in `site/index.html` (the first 8 characters of its SHA-256), or visitors get the new page with the old files.
+Cloudflare keeps `style.css` and `motion.js` for up to 4 hours. When one of them changes, also change the `?v=` value of its link in `site/index.html` (the first 8 characters of its SHA-256), or visitors get the new page with the old files. Current values: `style.css?v=55284935` and `motion.js?v=f2002131`.
 
 ## Early access
 

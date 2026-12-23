@@ -14,8 +14,8 @@
 <meta property="og:title" content="rustiphy: one live code graph for your repositories and agents">
 <meta property="og:description" content="Shared code context for AI coding agents, over MCP, in fewer tokens. Early access: 1 month free.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23123d6a'/%3E%3Cpath d='M6 8 16 16M6 24 16 16M26 16H16' stroke='%23cfe2f7' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23f2c14e'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=6784f35d">
-<script src="motion.js?v=dd5785de" defer></script>
+<link rel="stylesheet" href="style.css?v=55284935">
+<script src="motion.js?v=f2002131" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -127,28 +127,36 @@
       <div class="head"><h2>Three steps</h2><p>From a GitHub issue to a graph your whole team can query.</p></div>
       <ol class="steps">
         <li class="scene">
-          <span class="number" aria-hidden="true">01</span>
-          <h3>Request access</h3>
-          <p>Open a GitHub issue. We create your organization by hand and send access in private.</p>
-          <pre class="print"><code>plan     pro
+          <div class="panel">
+            <span class="number" aria-hidden="true">01</span>
+            <h3>Request access</h3>
+            <p>Open a GitHub issue. We create your organization by hand and send access in private.</p>
+            <pre class="print"><code>plan     pro
 use      two repositories
 contact  your public handle</code></pre>
+          </div>
         </li>
         <li class="scene">
-          <span class="number" aria-hidden="true">02</span>
-          <h3>Add repositories</h3>
-          <p>Add your repositories and a push webhook. Every push updates the shared graph.</p>
-          <pre class="print"><code>github.com/acme/api   main
+          <i class="flow" aria-hidden="true"></i>
+          <div class="panel">
+            <span class="number" aria-hidden="true">02</span>
+            <h3>Add repositories</h3>
+            <p>Add your repositories and a push webhook. Every push updates the shared graph.</p>
+            <pre class="print"><code>github.com/acme/api   main
 github.com/acme/web   main
 webhook               push</code></pre>
+          </div>
         </li>
         <li class="scene">
-          <span class="number" aria-hidden="true">03</span>
-          <h3>Connect agents</h3>
-          <p>Point your agents at one MCP address. Answers are cut to a token budget.</p>
-          <pre class="print"><code>claude mcp add --transport http \
+          <i class="flow" aria-hidden="true"></i>
+          <div class="panel">
+            <span class="number" aria-hidden="true">03</span>
+            <h3>Connect agents</h3>
+            <p>Point your agents at one MCP address. Answers are cut to a token budget.</p>
+            <pre class="print"><code>claude mcp add --transport http \
   rustiphy https://api.rustiphy.xyz/mcp \
   --header "Authorization: Bearer rsk_..."</code></pre>
+          </div>
         </li>
       </ol>
       <p class="strip">Rust, Python, JavaScript, TypeScript, plus 20+ tree sitter grammars and text analysis.</p>
@@ -160,22 +168,25 @@ webhook               push</code></pre>
       <div class="head"><h2>Constant context</h2><p>Tokens an agent reads to learn an architecture. All bars share one scale.</p></div>
       <div class="compare">
       <figure class="stack scene print">
-        <svg class="iso" viewBox="-135 -238 393 316" aria-hidden="true">
-            <g><polygon class="left" points="0,-48.4 116.7,13.4 116.7,61.8 0,0"/><polygon class="right" points="116.7,13.4 233.4,-48.4 233.4,0 116.7,61.8"/><polygon class="face" points="0,-48.4 116.7,-110.2 233.4,-48.4 116.7,13.4"/><path d="M0 -43.4L116.7 18.4 233.4 -43.4M0 -38.4L116.7 23.4 233.4 -38.4M0 -33.4L116.7 28.4 233.4 -33.4M0 -28.4L116.7 33.4 233.4 -28.4M0 -23.4L116.7 38.4 233.4 -23.4M0 -18.4L116.7 43.4 233.4 -18.4M0 -13.4L116.7 48.4 233.4 -13.4M0 -8.4L116.7 53.4 233.4 -8.4M0 -3.4L116.7 58.4 233.4 -3.4"/></g>
-            <g><polygon class="left" points="0,-93.5 116.7,-31.7 116.7,9.4 0,-52.4"/><polygon class="right" points="116.7,-31.7 233.4,-93.5 233.4,-52.4 116.7,9.4"/><polygon class="face" points="0,-93.5 116.7,-155.3 233.4,-93.5 116.7,-31.7"/><path d="M0 -88.5L116.7 -26.7 233.4 -88.5M0 -83.5L116.7 -21.7 233.4 -83.5M0 -78.5L116.7 -16.7 233.4 -78.5M0 -73.5L116.7 -11.7 233.4 -73.5M0 -68.5L116.7 -6.7 233.4 -68.5M0 -63.5L116.7 -1.7 233.4 -63.5M0 -58.5L116.7 3.3 233.4 -58.5"/></g>
-            <g><polygon class="left" points="0,-114.7 116.7,-52.9 116.7,-35.7 0,-97.5"/><polygon class="right" points="116.7,-52.9 233.4,-114.7 233.4,-97.5 116.7,-35.7"/><polygon class="face" points="0,-114.7 116.7,-176.5 233.4,-114.7 116.7,-52.9"/><path d="M0 -109.7L116.7 -47.9 233.4 -109.7M0 -104.7L116.7 -42.9 233.4 -104.7M0 -99.7L116.7 -37.9 233.4 -99.7"/></g>
-            <g class="slice"><polygon class="glow" points="0,-126 116.7,-187.8 233.4,-126 116.7,-64.2"/><polygon class="left" points="0,-126 116.7,-64.2 116.7,-61.9 0,-123.7"/><polygon class="right" points="116.7,-64.2 233.4,-126 233.4,-123.7 116.7,-61.9"/><polygon class="face" points="0,-126 116.7,-187.8 233.4,-126 116.7,-64.2"/></g>
-            <g><polygon class="left" points="0,-143.5 116.7,-81.7 116.7,-73.2 0,-135"/><polygon class="right" points="116.7,-81.7 233.4,-143.5 233.4,-135 116.7,-73.2"/><polygon class="face" points="0,-143.5 116.7,-205.3 233.4,-143.5 116.7,-81.7"/><path d="M0 -138.5L116.7 -76.7 233.4 -138.5"/></g>
-            <g><polygon class="left" points="0,-155.2 116.7,-93.4 116.7,-85.7 0,-147.5"/><polygon class="right" points="116.7,-93.4 233.4,-155.2 233.4,-147.5 116.7,-85.7"/><polygon class="face" points="0,-155.2 116.7,-217 233.4,-155.2 116.7,-93.4"/><path d="M0 -150.2L116.7 -88.4 233.4 -150.2"/></g>
-            <g><polygon class="left" points="0,-163.4 116.7,-101.6 116.7,-97.4 0,-159.2"/><polygon class="right" points="116.7,-101.6 233.4,-163.4 233.4,-159.2 116.7,-97.4"/><polygon class="face" points="0,-163.4 116.7,-225.2 233.4,-163.4 116.7,-101.6"/></g>
+        <svg class="iso" viewBox="-236 -188 392 338" aria-hidden="true">
+            <defs><linearGradient id="f-top" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#d3e5f8" stop-opacity="0.86"/><stop offset="1" stop-color="#86add6" stop-opacity="0.7"/></linearGradient><linearGradient id="f-left" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6796c8" stop-opacity="0.88"/><stop offset="1" stop-color="#41709f" stop-opacity="0.86"/></linearGradient><linearGradient id="f-right" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2c5885" stop-opacity="0.94"/><stop offset="1" stop-color="#193d63" stop-opacity="0.94"/></linearGradient><linearGradient id="s-top" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#ffe6a6"/><stop offset="1" stop-color="#f2c14e"/></linearGradient><linearGradient id="s-left" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#dba235"/><stop offset="1" stop-color="#c08722"/></linearGradient><linearGradient id="s-right" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8f6416"/><stop offset="1" stop-color="#6f4b0d"/></linearGradient><radialGradient id="s-glow"><stop stop-color="#f2c14e" stop-opacity="0.34"/><stop offset=".6" stop-color="#f2c14e" stop-opacity="0.1"/><stop offset="1" stop-color="#f2c14e" stop-opacity="0"/></radialGradient><radialGradient id="f-ground"><stop stop-color="#020b16" stop-opacity="0.75"/><stop offset=".6" stop-color="#020b16" stop-opacity="0.4"/><stop offset="1" stop-color="#020b16" stop-opacity="0"/></radialGradient><radialGradient id="f-shade"><stop offset=".35" stop-color="#0c2f53" stop-opacity="0"/><stop offset="1" stop-color="#0c2f53" stop-opacity=".5"/></radialGradient></defs>
+            <ellipse cx="0" cy="77.5" rx="168" ry="88" fill="url(#f-ground)"/>
+            <g><path fill="url(#f-left)" d="M-116.9 19.1L0 86.6L0 135L-116.9 67.5z"/><path fill="url(#f-right)" d="M0 86.6L116.9 19.1L116.9 67.5L0 135z"/><path fill="url(#f-top)" d="M-116.9 19.1L0 -48.4L116.9 19.1L0 86.6z"/><path class="bevel" d="M-116.9 19.1L0 86.6L116.9 19.1L112.4 19.1L0 84L-112.4 19.1z"/><path class="rim" d="M-116.9 19.1L0 86.6L116.9 19.1"/><path class="ridge" d="M0 86.6L0 135"/></g>
+            <g><path fill="url(#f-left)" d="M-116.9 -26L0 41.5L0 82.6L-116.9 15.1z"/><path fill="url(#f-right)" d="M0 41.5L116.9 -26L116.9 15.1L0 82.6z"/><path fill="url(#f-top)" d="M-116.9 -26L0 -93.5L116.9 -26L0 41.5z"/><path class="bevel" d="M-116.9 -26L0 41.5L116.9 -26L112.4 -26L0 38.9L-112.4 -26z"/><path class="rim" d="M-116.9 -26L0 41.5L116.9 -26"/><path class="ridge" d="M0 41.5L0 82.6"/></g>
+            <g><path fill="url(#f-left)" d="M-116.9 -47.2L0 20.3L0 37.5L-116.9 -30z"/><path fill="url(#f-right)" d="M0 20.3L116.9 -47.2L116.9 -30L0 37.5z"/><path fill="url(#f-top)" d="M-116.9 -47.2L0 -114.7L116.9 -47.2L0 20.3z"/><path fill="url(#f-shade)" d="M-116.9 -47.2L0 -114.7L116.9 -47.2L0 20.3z"/><path class="bevel" d="M-116.9 -47.2L0 20.3L116.9 -47.2L112.4 -47.2L0 17.7L-112.4 -47.2z"/><path class="rim" d="M-116.9 -47.2L0 20.3L116.9 -47.2"/><path class="ridge" d="M0 20.3L0 37.5"/></g>
+            <g class="slice"><ellipse cx="-47.6" cy="-41.9" rx="142" ry="86" fill="url(#s-glow)"/><path fill="url(#s-left)" d="M-116.9 -67.9L0 -0.4L0 6.3L-116.9 -61.2z"/><path fill="url(#s-right)" d="M0 -0.4L116.9 -67.9L116.9 -61.2L0 6.3z"/><path fill="url(#s-top)" d="M-116.9 -67.9L0 -135.4L116.9 -67.9L0 -0.4z"/><path class="bevel" d="M-116.9 -67.9L0 -0.4L116.9 -67.9L112.4 -67.9L0 -3L-112.4 -67.9z"/><path class="rim" d="M-116.9 -67.9L0 -0.4L116.9 -67.9"/><path class="ridge" d="M0 -0.4L0 6.3"/></g>
+            <g><path fill="url(#f-left)" d="M-116.9 -90.5L0 -23L0 -14.4L-116.9 -81.9z"/><path fill="url(#f-right)" d="M0 -23L116.9 -90.5L116.9 -81.9L0 -14.4z"/><path fill="url(#f-top)" d="M-116.9 -90.5L0 -158L116.9 -90.5L0 -23z"/><path class="bevel" d="M-116.9 -90.5L0 -23L116.9 -90.5L112.4 -90.5L0 -25.6L-112.4 -90.5z"/><path class="rim" d="M-116.9 -90.5L0 -23L116.9 -90.5"/><path class="ridge" d="M0 -23L0 -14.4"/></g>
+            <g><path fill="url(#f-left)" d="M-116.9 -102.2L0 -34.7L0 -27L-116.9 -94.5z"/><path fill="url(#f-right)" d="M0 -34.7L116.9 -102.2L116.9 -94.5L0 -27z"/><path fill="url(#f-top)" d="M-116.9 -102.2L0 -169.7L116.9 -102.2L0 -34.7z"/><path class="bevel" d="M-116.9 -102.2L0 -34.7L116.9 -102.2L112.4 -102.2L0 -37.3L-112.4 -102.2z"/><path class="rim" d="M-116.9 -102.2L0 -34.7L116.9 -102.2"/><path class="ridge" d="M0 -34.7L0 -27"/></g>
+            <g><path fill="url(#f-left)" d="M-116.9 -110.4L0 -42.9L0 -38.7L-116.9 -106.2z"/><path fill="url(#f-right)" d="M0 -42.9L116.9 -110.4L116.9 -106.2L0 -38.7z"/><path fill="url(#f-top)" d="M-116.9 -110.4L0 -177.9L116.9 -110.4L0 -42.9z"/><path fill="url(#f-shade)" d="M-116.9 -110.4L0 -177.9L116.9 -110.4L0 -42.9z"/><path class="bevel" d="M-116.9 -110.4L0 -42.9L116.9 -110.4L112.4 -110.4L0 -45.5L-112.4 -110.4z"/><path class="rim" d="M-116.9 -110.4L0 -42.9L116.9 -110.4"/><path class="ridge" d="M0 -42.9L0 -38.7"/></g>
+            <g class="cad"><path d="M-210.4 -6.9V150"/><circle cx="-210.4" cy="-6.9" r="2.2"/><path d="M121.9 -110.4H142.9M121.9 67.5H142.9M136.9 -110.4V150"/><path class="tip" d="M136.9 -110.4l-3 9h6zM136.9 67.5l-3 -9h6z"/></g>
         </svg>
         <figcaption>
           <p><strong>504 tokens</strong> one slice of rustiphy</p>
-          <p><strong>6 whole files</strong> for the same answer</p>
+          <p><strong>6 whole files</strong> 28,646 tokens for the same answer</p>
         </figcaption>
       </figure>
       <ul class="scale print">
-        <li class="kalyz scene">
+        <li class="kalyz scene" tabindex="0">
           <div class="repo"><h3>kalyz-portal</h3><p>158 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>5,307</b></dd></div>
@@ -183,7 +194,7 @@ webhook               push</code></pre>
           </dl>
           <p class="ratio"><strong>6.08x</strong> fewer tokens</p>
         </li>
-        <li class="surgeon scene">
+        <li class="surgeon scene" tabindex="0">
           <div class="repo"><h3>LLM-Surgeon</h3><p>508 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>26,351</b></dd></div>
@@ -191,7 +202,7 @@ webhook               push</code></pre>
           </dl>
           <p class="ratio"><strong>29.31x</strong> fewer tokens</p>
         </li>
-        <li class="mistral scene">
+        <li class="mistral scene" tabindex="0">
           <div class="repo"><h3>mistral.rs</h3><p>1,647 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>65,536</b></dd></div>
@@ -201,13 +212,124 @@ webhook               push</code></pre>
         </li>
       </ul>
       </div>
-      <p class="note">The stack is the <code>enqueue</code> query above, with thickness to scale. The bars compare <code>GRAPH_REPORT.md</code> of graphify 0.9.132 with <code>get_architecture_map</code> of rustiphy at its default budget. Same Windows machine, code only, no LLM, o200k tokens. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method in the README</a>.</p>
+      <p class="note">The stack is the <code>enqueue</code> query above. The six files are to scale, the slice is drawn 3 times thicker to stay visible. The bars compare <code>GRAPH_REPORT.md</code> of graphify 0.9.132 with <code>get_architecture_map</code> of rustiphy at its default budget. Same Windows machine, code only, no LLM, o200k tokens. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method in the README</a>.</p>
+    </div>
+  </section>
+
+  <section id="compare">
+    <div class="wrap">
+      <div class="head"><h2>Side by side</h2><p>What an agent gets from each one. Facts checked in December 2026.</p></div>
+      <table class="versus" role="table">
+        <thead role="rowgroup">
+          <tr role="row"><td role="cell"></td><th scope="col" role="columnheader" class="ours">rustiphy</th><th scope="col" role="columnheader">graphify</th><th scope="col" role="columnheader">Whole files</th></tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th scope="row" role="rowheader">Typed code graph</th><td role="cell" class="ours"><span class="yes">Calls and imports, 24+ languages</span></td><td role="cell"><span class="yes">Calls and imports, about 40 languages</span></td><td role="cell"><span class="no">Plain text</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader">No LLM needed</th><td role="cell" class="ours"><span class="yes">Never needed</span></td><td role="cell"><span class="part">Not for code. Docs and media use one</span></td><td role="cell"><span class="yes">Nothing to build</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Token budget bound</th><td role="cell" class="ours"><span class="yes">Maps and slices, 900 by default</span></td><td role="cell"><span class="part">CLI queries, 2,000 by default</span></td><td role="cell"><span class="no">Grows with the files</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Shared MCP server</th><td role="cell" class="ours"><span class="yes">Hosted from 10 EUR, or on your server</span></td><td role="cell"><span class="yes">Hosted, free for 3 repositories</span></td><td role="cell"><span class="no">Each agent reads alone</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Local CLI limits</th><td role="cell" class="ours"><span class="yes">None, offline, no account</span></td><td role="cell"><span class="yes">None for code, offline</span></td><td role="cell"><span class="yes">No tool to install</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader">License</th><td role="cell" class="ours"><span class="yes">MIT</span></td><td role="cell"><span class="yes">Apache 2.0</span></td><td role="cell"><span class="yes">None needed</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Benchmark, 3 repos</th><td role="cell" class="ours"><span class="yes">873 to 899 tokens</span></td><td role="cell"><span class="part">5,307 to 65,536 tokens</span></td><td role="cell"><span class="no">Not measured</span></td></tr>
+        </tbody>
+      </table>
+      <div class="others">
+        <h3>Where others are better</h3>
+        <ul>
+          <li><a href="https://github.com/Graphify-Labs/graphify" rel="noopener">graphify</a> <span>also maps docs, PDFs, images and video, parses more languages and hosts 3 repositories for free.</span></li>
+          <li><a href="https://sourcegraph.com/docs/api/mcp" rel="noopener">Sourcegraph</a> <span>searches by meaning, and through past commits and diffs. rustiphy matches names in the current code.</span></li>
+          <li><a href="https://www.greptile.com/docs/introduction" rel="noopener">Greptile</a> <span>reviews your pull requests, and so does CodeRabbit. rustiphy does not.</span></li>
+          <li><a href="https://github.com/oraios/serena" rel="noopener">Serena</a> <span>edits and renames symbols through language servers. rustiphy only reads.</span></li>
+        </ul>
+      </div>
     </div>
   </section>
 
   <section id="pricing" class="band">
     <div class="wrap">
       <div class="head"><h2>Pricing</h2><p>Free on your machine. Paid when your team shares a hosted graph.</p></div>
+      <div class="capacity" data-plan="pro">
+        <div class="choice">
+          <div role="tablist" aria-label="Hosted limits by plan">
+            <button type="button" role="tab" id="tab-free" data-plan="free" aria-controls="limits-free" aria-selected="false" tabindex="-1">free</button>
+            <button type="button" role="tab" id="tab-pro" data-plan="pro" aria-controls="limits-pro" aria-selected="true">pro</button>
+            <button type="button" role="tab" id="tab-team" data-plan="team" aria-controls="limits-team" aria-selected="false" tabindex="-1">team</button>
+          </div>
+            <div class="limits" role="tabpanel" id="limits-free" aria-labelledby="tab-free" tabindex="0" hidden>
+              <p class="cost"><strong>0 EUR</strong> / month <span class="tag">Local CLI has no limits</span></p>
+              <dl>
+                <div><dt>Members</dt><dd><span class="rail" aria-hidden="true"><i class="m1"></i></span><b>1</b></dd></div>
+                <div><dt>Repositories</dt><dd><span class="rail" aria-hidden="true"><i class="w1"></i></span><b>1</b></dd></div>
+                <div><dt>Workspaces</dt><dd><span class="rail" aria-hidden="true"><i class="w1"></i></span><b>1</b></dd></div>
+                <div><dt>API keys</dt><dd><span class="rail" aria-hidden="true"><i class="w0"></i></span><b>0</b></dd></div>
+                <div><dt>Webhooks</dt><dd><span class="rail" aria-hidden="true"><i class="w0"></i></span><b>0</b></dd></div>
+              </dl>
+            </div>
+            <div class="limits" role="tabpanel" id="limits-pro" aria-labelledby="tab-pro" tabindex="0">
+              <p class="cost"><strong>10 EUR</strong> / month <span class="tag">1 month free</span></p>
+              <dl>
+                <div><dt>Members</dt><dd><span class="rail" aria-hidden="true"><i class="m10"></i></span><b>10</b></dd></div>
+                <div><dt>Repositories</dt><dd><span class="rail" aria-hidden="true"><i class="w10"></i></span><b>10</b></dd></div>
+                <div><dt>Workspaces</dt><dd><span class="rail" aria-hidden="true"><i class="w10"></i></span><b>10</b></dd></div>
+                <div><dt>API keys</dt><dd><span class="rail" aria-hidden="true"><i class="w10"></i></span><b>10</b></dd></div>
+                <div><dt>Webhooks</dt><dd><span class="rail" aria-hidden="true"><i class="w10"></i></span><b>10</b></dd></div>
+              </dl>
+            </div>
+            <div class="limits" role="tabpanel" id="limits-team" aria-labelledby="tab-team" tabindex="0" hidden>
+              <p class="cost"><strong>25 EUR</strong> / month <span class="tag">1 month free</span></p>
+              <dl>
+                <div><dt>Members</dt><dd><span class="rail" aria-hidden="true"><i class="w30"></i></span><b>100</b></dd></div>
+                <div><dt>Repositories</dt><dd><span class="rail" aria-hidden="true"><i class="w30"></i></span><b>30</b></dd></div>
+                <div><dt>Workspaces</dt><dd><span class="rail" aria-hidden="true"><i class="w30"></i></span><b>30</b></dd></div>
+                <div><dt>API keys</dt><dd><span class="rail" aria-hidden="true"><i class="w30"></i></span><b>30</b></dd></div>
+                <div><dt>Webhooks</dt><dd><span class="rail" aria-hidden="true"><i class="w30"></i></span><b>30</b></dd></div>
+              </dl>
+            </div>
+        </div>
+        <figure class="print">
+          <svg class="blocks" viewBox="-200 -48 434 310" aria-hidden="true">
+              <defs><g id="o1"><path fill="#153b63" d="M-29.4 5L0 22L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 22L29.4 5L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 5L0 -12L29.4 5L0 22z"/><path class="lip" d="M-29.4 5L0 22L29.4 5M0 22V34"/></g><g id="o2"><path fill="#153b63" d="M-29.4 -5L0 12L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 12L29.4 -5L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 -5L0 -22L29.4 -5L0 12z"/><path class="lip" d="M-29.4 -5L0 12L29.4 -5M0 12V34"/></g><g id="o3"><path fill="#153b63" d="M-29.4 -17L0 0L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 0L29.4 -17L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 -17L0 -34L29.4 -17L0 0z"/><path class="lip" d="M-29.4 -17L0 0L29.4 -17M0 0V34"/></g><g id="b1"><path fill="#6f9ac8" d="M-29.4 1L0 18L0 34L-29.4 17z"/><path fill="#3d6997" d="M0 18L29.4 1L29.4 17L0 34z"/><path fill="#bcd6f1" d="M-29.4 1L0 -16L29.4 1L0 18z"/><path class="lip" d="M-29.4 1L0 18L29.4 1M0 18V34"/></g><g id="b2"><path fill="#6f9ac8" d="M-29.4 -9L0 8L0 34L-29.4 17z"/><path fill="#3d6997" d="M0 8L29.4 -9L29.4 17L0 34z"/><path fill="#bcd6f1" d="M-29.4 -9L0 -26L29.4 -9L0 8z"/><path class="lip" d="M-29.4 -9L0 8L29.4 -9M0 8V34"/></g><g id="a1"><path fill="#cb952d" d="M-29.4 1L0 18L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 18L29.4 1L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 1L0 -16L29.4 1L0 18z"/><path class="lip" d="M-29.4 1L0 18L29.4 1M0 18V34"/></g><g id="a2"><path fill="#cb952d" d="M-29.4 -9L0 8L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 8L29.4 -9L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 -9L0 -26L29.4 -9L0 8z"/><path class="lip" d="M-29.4 -9L0 8L29.4 -9M0 8V34"/></g><g id="a3"><path fill="#cb952d" d="M-29.4 -21L0 -4L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 -4L29.4 -21L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 -21L0 -38L29.4 -21L0 -4z"/><path class="lip" d="M-29.4 -21L0 -4L29.4 -21M0 -4V34"/></g></defs>
+              <path class="plan-grid" d="M13.9 -8L-187.1 108M48.5 12L-152.4 128M83.1 32L-117.8 148M117.8 52L-83.1 168M152.4 72L-48.5 188M187.1 92L-13.9 208M221.7 112L20.8 228M-13.9 -8L221.7 128M-48.5 12L187.1 148M-83.1 32L152.4 168M-117.8 52L117.8 188M-152.4 72L83.1 208M-187.1 92L48.5 228"/>
+              <g class="z3 d9" transform="translate(0 3)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d8" transform="translate(-34.6 23)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d8" transform="translate(34.6 23)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d7" transform="translate(-69.3 43)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d7" transform="translate(0 43)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d7" transform="translate(69.3 43)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d6" transform="translate(-103.9 63)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d6" transform="translate(-34.6 63)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d6" transform="translate(34.6 63)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d6" transform="translate(103.9 63)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d5" transform="translate(-138.6 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d5" transform="translate(-69.3 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d5" transform="translate(0 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d5" transform="translate(69.3 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d5" transform="translate(138.6 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d4" transform="translate(-103.9 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d4" transform="translate(-34.6 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d4" transform="translate(34.6 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d4" transform="translate(103.9 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z3 d4" transform="translate(173.2 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
+              <g class="z2 d3" transform="translate(-69.3 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z2 d3" transform="translate(0 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z2 d3" transform="translate(69.3 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z2 d3" transform="translate(138.6 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z2 d2" transform="translate(-34.6 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z2 d2" transform="translate(34.6 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z2 d2" transform="translate(103.9 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z2 d1" transform="translate(0 163)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z2 d1" transform="translate(69.3 163)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
+              <g class="z1 d0" transform="translate(34.6 183)"><use href="#o1"/><use class="blue" href="#b1"/><use class="amber" href="#a1"/></g>
+              <path class="lid for-free" d="M-2.6 156.5L34.6 135L71.9 156.5L34.6 178zM-2.6 156.5L-2.6 200.5M34.6 178L34.6 222M71.9 156.5L71.9 200.5M-2.6 200.5L34.6 222L71.9 200.5"/>
+              <path class="dim for-free" d="M-13.9 208L20.8 228M83.1 208L48.5 228M-9.5 205.5L-18.2 210.5M25.1 225.5L16.5 230.5M78.8 205.5L87.5 210.5M44.2 225.5L52.8 230.5"/><path class="dim for-pro" d="M-117.8 148L20.8 228M187.1 148L48.5 228M-113.4 145.5L-122.1 150.5M25.1 225.5L16.5 230.5M182.7 145.5L191.4 150.5M44.2 225.5L52.8 230.5"/><path class="dim for-team" d="M-187.1 108L20.8 228M221.7 128L48.5 228M-182.7 105.5L-191.4 110.5M25.1 225.5L16.5 230.5M217.4 125.5L226 130.5M44.2 225.5L52.8 230.5"/><path class="lead" d="M34.6 230V262"/><circle class="lead" cx="34.6" cy="230" r="2.2"/>
+            </svg>
+          <figcaption>
+            <p class="for-free"><strong>Free stops at 1 repo on hosted</strong> Hosted queries start with pro.</p>
+            <p class="for-pro"><strong>10 repos, 10 members</strong> One block is one hosted repository.</p>
+            <p class="for-team"><strong>30 repos, 100 members</strong> One block is one hosted repository.</p>
+          </figcaption>
+        </figure>
+      </div>
       <ul class="plans">
         <li class="">
           <div class="plan"><h3>free</h3></div>
@@ -257,7 +379,7 @@ webhook               push</code></pre>
       </ul>
       <p class="note">The limits of free apply to the hosted server. The CLI on your machine has none.</p>
 
-      <h3 class="terms-title">Early access terms</h3>
+      <h3 id="terms" class="terms-title">Early access terms</h3>
       <dl class="terms">
         <div><dt>First month</dt><dd>Free on pro and team.</dd></div>
         <div><dt>Activation</dt><dd>By hand, one organization at a time.</dd></div>
@@ -276,7 +398,7 @@ webhook               push</code></pre>
         <p class="note">These commands install the current source. Release 0.1.0 on crates.io is older: Rust, Python, JavaScript and TypeScript only, no workspaces, no server.</p>
       </div>
       <div class="window print scene">
-        <div class="titlebar"><span>shell</span></div>
+        <div class="titlebar"><span>shell</span><button class="copy" type="button" hidden>Copy</button><span class="spoken" role="status"></span></div>
         <pre class="shell"><code><span>cargo install --git https://github.com/truekiwwy/rustiphy rustiphy</span>
 <span>cd path/to/repository</span>
 <span>rustiphy build</span>
@@ -317,21 +439,63 @@ webhook               push</code></pre>
 
 <footer>
   <div class="wrap">
-    <div>
-      <p class="name">rustiphy</p>
+    <div class="sheet">
+      <div class="about">
+        <a class="name" href="/">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3 10 10 3 17M10 10h8"/><path class="node" d="M6 6h8v8H6z"/></svg>
+          rustiphy
+        </a>
+        <p>Shared code graph for agents and teams. MIT local CLI, hosted MCP server.</p>
+        <a class="source" href="https://github.com/truekiwwy/rustiphy"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>truekiwwy/rustiphy</a>
+      </div>
+      <ul class="stamp">
+        <li>Early access</li>
+        <li>Manual org activation</li>
+        <li>No third party cookies</li>
+      </ul>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <a href="#steps">Steps</a>
+        <a href="#scale">Scale</a>
+        <a href="#compare">Compare</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#cli">CLI</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <nav aria-label="Developers">
+        <h2>Developers</h2>
+        <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
+        <a href="https://github.com/truekiwwy/rustiphy/issues">GitHub Issues</a>
+        <a href="https://github.com/truekiwwy/rustiphy#readme">README</a>
+        <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Benchmark method</a>
+      </nav>
+      <nav aria-label="Trust">
+        <h2>Trust</h2>
+        <a href="https://github.com/truekiwwy/rustiphy/blob/main/LICENSE">MIT license</a>
+        <a href="#terms">Early access terms</a>
+        <span>No trackers</span>
+      </nav>
+    </div>
+    <div class="ask">
+      <h2>Ask AI about rustiphy</h2>
+      <ul>
+        <li><a href="https://chatgpt.com/?q=Read%20https%3A%2F%2Frustiphy.xyz%20and%20summarize%20what%20rustiphy%20does%2C%20who%20it%20is%20for%20and%20what%20it%20does%20not%20do." target="_blank" rel="noopener noreferrer">ChatGPT</a></li>
+        <li><a href="https://claude.ai/new?q=Read%20https%3A%2F%2Frustiphy.xyz%20and%20summarize%20what%20rustiphy%20does%2C%20who%20it%20is%20for%20and%20what%20it%20does%20not%20do." target="_blank" rel="noopener noreferrer">Claude</a></li>
+        <li><a href="https://www.perplexity.ai/search?q=Read%20https%3A%2F%2Frustiphy.xyz%20and%20summarize%20what%20rustiphy%20does%2C%20who%20it%20is%20for%20and%20what%20it%20does%20not%20do." target="_blank" rel="noopener noreferrer">Perplexity</a></li>
+        <li><a href="https://www.google.com/search?udm=50&amp;q=Read%20https%3A%2F%2Frustiphy.xyz%20and%20summarize%20what%20rustiphy%20does%2C%20who%20it%20is%20for%20and%20what%20it%20does%20not%20do." target="_blank" rel="noopener noreferrer">Google AI</a></li>
+        <li><a href="https://grok.com/?q=Read%20https%3A%2F%2Frustiphy.xyz%20and%20summarize%20what%20rustiphy%20does%2C%20who%20it%20is%20for%20and%20what%20it%20does%20not%20do." target="_blank" rel="noopener noreferrer">Grok</a></li>
+      </ul>
+    </div>
+    <div class="legal">
+      <p>© 2026 truekiwwy. MIT license · Self hostable or hosted</p>
       <p>No trackers. No third party cookies.</p>
     </div>
-    <nav aria-label="Page">
-      <a href="#steps">Steps</a>
-      <a href="#scale">Scale</a>
-      <a href="#pricing">Pricing</a>
-      <a href="#cli">CLI</a>
-      <a href="#faq">FAQ</a>
-    </nav>
-    <nav aria-label="Project">
-      <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
-      <a href="https://github.com/truekiwwy/rustiphy/issues">GitHub Issues</a>
-    </nav>
+    <svg class="wordmark scene" viewBox="-2 -47 730 160" aria-hidden="true">
+      <g class="depth"><path class="over" d="M0 0l20 0 26 -15 -20 0zM20 10l10 0 26 -15 -10 0zM30 0l30 0 26 -15 -30 0zM90 0l20 0 26 -15 -20 0zM110 60l30 0 26 -15 -30 0zM140 0l20 0 26 -15 -20 0zM190 10l10 0 26 -15 -10 0zM190 60l50 0 26 -15 -50 0zM200 0l60 0 26 -15 -60 0zM210 30l40 0 26 -15 -40 0zM250 40l10 0 26 -15 -10 0zM290 0l10 0 26 -15 -10 0zM300 -30l20 0 26 -15 -20 0zM320 0l30 0 26 -15 -30 0zM320 60l30 0 26 -15 -30 0zM380 -30l20 0 26 -15 -20 0zM380 0l20 0 26 -15 -20 0zM430 0l60 0 26 -15 -60 0zM450 60l30 0 26 -15 -30 0zM490 10l10 0 26 -15 -10 0zM530 -30l20 0 26 -15 -20 0zM550 0l40 0 26 -15 -40 0zM590 10l10 0 26 -15 -10 0zM630 0l20 0 26 -15 -20 0zM630 90l50 0 26 -15 -50 0zM650 60l30 0 26 -15 -30 0zM680 0l20 0 26 -15 -20 0z"/><path class="flank" d="M320 -30l0 30 26 -15 0 -30zM400 -30l0 20 26 -15 0 -20zM550 -30l0 30 26 -15 0 -30zM20 0l0 10 26 -15 0 -10zM60 0l0 20 26 -15 0 -20zM110 0l0 60 26 -15 0 -60zM160 0l0 80 26 -15 0 -80zM260 0l0 20 26 -15 0 -20zM350 0l0 20 26 -15 0 -20zM400 0l0 80 26 -15 0 -80zM490 0l0 10 26 -15 0 -10zM590 0l0 10 26 -15 0 -10zM650 0l0 60 26 -15 0 -60zM700 0l0 100 26 -15 0 -100zM500 10l0 60 26 -15 0 -60zM600 10l0 70 26 -15 0 -70zM30 20l0 10 26 -15 0 -10zM210 20l0 10 26 -15 0 -10zM320 20l0 40 26 -15 0 -40zM450 20l0 40 26 -15 0 -40zM550 20l0 60 26 -15 0 -60zM20 30l0 50 26 -15 0 -50zM250 30l0 10 26 -15 0 -10zM260 40l0 30 26 -15 0 -30zM350 60l0 20 26 -15 0 -20zM250 70l0 10 26 -15 0 -10zM490 70l0 10 26 -15 0 -10zM450 80l0 30 26 -15 0 -30zM690 100l0 10 26 -15 0 -10z"/></g>
+      <path class="front" d="M240 50H200V40H190V10H200V0H260V20H210V30H250V40H260V70H250V80H190V60H240zM530 -30H550V0H590V10H600V80H580V20H550V80H530zM650 60H680V0H700V100H690V110H630V90H680V80H640V70H630V0H650zM60 0V20H30V30H20V80H0V0H20V10H30V0zM350 20H320V60H350V80H310V70H300V20H290V0H300V-30H320V0H350zM450 20V60H480V20zM450 80V110H430V0H490V10H500V70H490V80zM380 -10V-30H400V-10zM160 80H100V70H90V0H110V60H140V0H160zM380 80V0H400V80z"/>
+      <path class="dots" d="M305 -25h.01M315 -25h.01M535 -25h.01M545 -25h.01M305 -15h.01M315 -15h.01M535 -15h.01M545 -15h.01M305 -5h.01M315 -5h.01M535 -5h.01M545 -5h.01M5 5h.01M15 5h.01M35 5h.01M45 5h.01M55 5h.01M95 5h.01M105 5h.01M145 5h.01M155 5h.01M205 5h.01M215 5h.01M225 5h.01M235 5h.01M245 5h.01M255 5h.01M295 5h.01M305 5h.01M315 5h.01M325 5h.01M335 5h.01M345 5h.01M385 5h.01M395 5h.01M435 5h.01M445 5h.01M455 5h.01M465 5h.01M475 5h.01M485 5h.01M535 5h.01M545 5h.01M555 5h.01M565 5h.01M575 5h.01M585 5h.01M635 5h.01M645 5h.01M685 5h.01M695 5h.01M5 15h.01M15 15h.01M25 15h.01M35 15h.01M45 15h.01M55 15h.01M95 15h.01M105 15h.01M145 15h.01M155 15h.01M195 15h.01M205 15h.01M215 15h.01M225 15h.01M235 15h.01M245 15h.01M255 15h.01M295 15h.01M305 15h.01M315 15h.01M325 15h.01M335 15h.01M345 15h.01M385 15h.01M395 15h.01M435 15h.01M445 15h.01M455 15h.01M465 15h.01M475 15h.01M485 15h.01M495 15h.01M535 15h.01M545 15h.01M555 15h.01M565 15h.01M575 15h.01M585 15h.01M595 15h.01M635 15h.01M645 15h.01M685 15h.01M695 15h.01M5 25h.01M15 25h.01M25 25h.01M95 25h.01M105 25h.01M145 25h.01M155 25h.01M195 25h.01M205 25h.01M305 25h.01M315 25h.01M385 25h.01M395 25h.01M435 25h.01M445 25h.01M485 25h.01M495 25h.01M535 25h.01M545 25h.01M585 25h.01M595 25h.01M635 25h.01M645 25h.01M685 25h.01M695 25h.01M5 35h.01M15 35h.01M95 35h.01M105 35h.01M145 35h.01M155 35h.01M195 35h.01M205 35h.01M215 35h.01M225 35h.01M235 35h.01M245 35h.01M305 35h.01M315 35h.01M385 35h.01M395 35h.01M435 35h.01M445 35h.01M485 35h.01M495 35h.01M535 35h.01M545 35h.01M585 35h.01M595 35h.01M635 35h.01M645 35h.01M685 35h.01M695 35h.01M5 45h.01M15 45h.01M95 45h.01M105 45h.01M145 45h.01M155 45h.01M205 45h.01M215 45h.01M225 45h.01M235 45h.01M245 45h.01M255 45h.01M305 45h.01M315 45h.01M385 45h.01M395 45h.01M435 45h.01M445 45h.01M485 45h.01M495 45h.01M535 45h.01M545 45h.01M585 45h.01M595 45h.01M635 45h.01M645 45h.01M685 45h.01M695 45h.01M5 55h.01M15 55h.01M95 55h.01M105 55h.01M145 55h.01M155 55h.01M245 55h.01M255 55h.01M305 55h.01M315 55h.01M385 55h.01M395 55h.01M435 55h.01M445 55h.01M485 55h.01M495 55h.01M535 55h.01M545 55h.01M585 55h.01M595 55h.01M635 55h.01M645 55h.01M685 55h.01M695 55h.01M5 65h.01M15 65h.01M95 65h.01M105 65h.01M115 65h.01M125 65h.01M135 65h.01M145 65h.01M155 65h.01M195 65h.01M205 65h.01M215 65h.01M225 65h.01M235 65h.01M245 65h.01M255 65h.01M305 65h.01M315 65h.01M325 65h.01M335 65h.01M345 65h.01M385 65h.01M395 65h.01M435 65h.01M445 65h.01M455 65h.01M465 65h.01M475 65h.01M485 65h.01M495 65h.01M535 65h.01M545 65h.01M585 65h.01M595 65h.01M635 65h.01M645 65h.01M655 65h.01M665 65h.01M675 65h.01M685 65h.01M695 65h.01M5 75h.01M15 75h.01M105 75h.01M115 75h.01M125 75h.01M135 75h.01M145 75h.01M155 75h.01M195 75h.01M205 75h.01M215 75h.01M225 75h.01M235 75h.01M245 75h.01M315 75h.01M325 75h.01M335 75h.01M345 75h.01M385 75h.01M395 75h.01M435 75h.01M445 75h.01M455 75h.01M465 75h.01M475 75h.01M485 75h.01M535 75h.01M545 75h.01M585 75h.01M595 75h.01M645 75h.01M655 75h.01M665 75h.01M675 75h.01M685 75h.01M695 75h.01M435 85h.01M445 85h.01M685 85h.01M695 85h.01M435 95h.01M445 95h.01M635 95h.01M645 95h.01M655 95h.01M665 95h.01M675 95h.01M685 95h.01M695 95h.01M435 105h.01M445 105h.01M635 105h.01M645 105h.01M655 105h.01M665 105h.01M675 105h.01M685 105h.01"/>
+      <path class="dots lamp" d="M385 -25h.01M395 -25h.01M385 -15h.01M395 -15h.01"/>
+    </svg>
   </div>
 </footer>
 </body>

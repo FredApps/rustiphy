@@ -44,6 +44,9 @@ typography:
 rounded:
   none: "0px"
   sm: "3px"
+  node: "5px"
+  button: "6px"
+  card: "9px"
 spacing:
   hairline: "1px"
   xs: "4px"
@@ -139,7 +142,7 @@ The drawing itself is deterministic: a seeded force-directed layout places commu
 
 ## Elevation & Depth
 
-Flat. There are no shadows; depth is one tonal step between the sheet and the panels, and 1px seams between regions. Text over the drawing (community titles, node names) sits on a plate of ground colour or a ground-coloured halo, never on a shadow.
+The viewer is flat. It has no shadows; depth is one tonal step between the sheet and the panels, and 1px seams between regions. Text over the drawing (community titles, node names) sits on a plate of ground colour or a ground-coloured halo, never on a shadow.
 
 ## Shapes
 
@@ -166,6 +169,19 @@ Square drawing language: 3px corners on fields and buttons, square corners on th
 ### Dimension Line (signature)
 - The token budget drawn as a drafting dimension: extension lines at both ends, arrowheads, the exact count above ("699 / 1500 tokens") and the nodes kept and left out below. The used share fills in amber and travels (220ms, exponential ease-out) when a new measurement arrives. While a measurement is pending the count shows "-", never a stale number.
 
+## Public Page
+
+`site/` uses the same two schemes, the same amber and the same type, and adds depth. Technical drawings stay on a cyanotype sheet in both schemes.
+
+- **Corners:** buttons 6px, badges and nodes 4 to 5px, cards and windows 8 to 10px, gauges 2 to 3px.
+- **Isometric system:** one 30 degree projection for every drawing. Three faces, one light: top light, left middle, right dark, with a thin bright edge. No perspective inside a drawing.
+- **Meaning first:** a drawing carries a real quantity. Thickness is tokens, one block is one hosted repository. When a part is not to scale, the text says so.
+- **Shadows and halos:** allowed when they place a part in space: the side of a slab, a ground shadow, a soft amber light behind the part an agent receives. Never behind text, never as decoration alone.
+- **Scroll scenes:** parts start tilted or apart and lock flat (`transform: none`) before they are read. Only `transform` and `opacity` move. Pricing cards and the FAQ never move.
+- **Dimension lines:** 1px, with ticks or arrowheads, tied to a figure printed next to the drawing.
+- **Amber:** what an agent receives, what a plan adds, the lit path between steps, the current tab.
+- **Reduced motion:** the final state, at once, with nothing running.
+
 ## Do's and Don'ts
 
 ### Do:
@@ -176,7 +192,7 @@ Square drawing language: 3px corners on fields and buttons, square corners on th
 - **Do** show an exact count or no count: "-" while measuring.
 
 ### Don't:
-- **Don't** add shadows, gradients, glow or blur.
+- **Don't** add shadows, gradients, glow or blur to the viewer. The public page has its own rules, see Public Page.
 - **Don't** use a warm cream paper for the light scheme.
 - **Don't** draw every edge at once; edges appear around the selection only.
-- **Don't** put labels above headings or invent decorative section numbers.
+- **Don't** put labels above headings or invent decorative section numbers. The numbers of `Three steps` stay: they are a real order.
