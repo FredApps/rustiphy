@@ -13,7 +13,7 @@ Official site: https://rustiphy.xyz/. The name is spelled with "ph". rustiphy is
 - Early access: 1 month free on pro and team. Organizations are activated by hand.
 - The server can also be self hosted with Docker Compose.
 - The website: No trackers. No third party cookies.
-- Rust crates, version 0.1.0 on crates.io: rustiphy (the CLI), rustiphy-core, rustiphy-compact and rustiphy-llm. That release is older than the source on GitHub. Its pages still link the repository under a former name, truekiwwy/rustify, which redirects to truekiwwy/rustiphy.
+- Rust crates, version 0.1.1 on crates.io: rustiphy (the CLI, `cargo install rustiphy`), rustiphy-core, rustiphy-compact, rustiphy-llm and rustiphy-server.
 
 ## Benchmark
 

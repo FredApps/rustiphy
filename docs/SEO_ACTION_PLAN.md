@@ -2,17 +2,13 @@
 
 What the repository cannot do by itself. State checked on 2026-12-23.
 
-**Why Google mixes the names.** The pages of `rustiphy`, `rustiphy-core`, `rustiphy-compact` and `rustiphy-llm` 0.1.0 on crates.io have no homepage and give `github.com/truekiwwy/rustify` as repository, its former name. The README of that release also says it installs a second command, `rustify`. Nothing public links to `https://rustiphy.xyz/`: GitHub has no homepage, no topics and an old README. Steps 1, 2 and 5 matter most.
+**Why Google mixes the names.** Until 2026-12-23, the crates on crates.io (0.1.0) had no homepage and gave `github.com/truekiwwy/rustify`, the former name, as repository. The README of that release also said it installs a second command, `rustify`. Release 0.1.1 and the GitHub page now point to `https://rustiphy.xyz/`. Search engines need time to read them again.
 
 ## 1. GitHub
 
-```sh
-git push origin main
+Done on 2026-12-23: `main` and the tag `v0.1.1` are pushed, and the homepage, description and topics are set.
 
-gh repo edit truekiwwy/rustiphy --homepage "https://rustiphy.xyz/" --description "One live code graph for your repositories and AI coding agents, over MCP. MIT local CLI, hosted server, 24+ languages, no LLM needed, strict token budgets." --add-topic "mcp,mcp-server,model-context-protocol,code-graph,tree-sitter,rust,ai-agents,claude-code,codex,cursor,static-analysis,code-search,developer-tools,cli,self-hosted"
-```
-
-Then upload `docs/assets/social-preview.png` in `Settings`, `General`, `Social preview`.
+Left: upload `docs/assets/social-preview.png` in `Settings`, `General`, `Social preview`.
 
 ## 2. Google Search Console
 
@@ -34,23 +30,22 @@ Then upload `docs/assets/social-preview.png` in `Settings`, `General`, `Social p
 - Check that `Bot Fight Mode` and `AI Crawl Control` let `Googlebot`, `OAI-SearchBot`, `GPTBot`, `ClaudeBot` and `PerplexityBot` through. Requests that only carried these names all got a 200, but a real crawler comes from other addresses.
 - `robots.txt` is cached for up to 4 hours: purge it after a change.
 
-## 5. Next release on crates.io
+## 5. Releases on crates.io
 
-It corrects the repository, adds the homepage and refreshes docs.rs. Version 0.1.0 is taken: raise `version` in `[workspace.package]` and in the four `rustiphy` lines of `[workspace.dependencies]` of `Cargo.toml` first, and commit. Then, in the order of the dependencies:
+Done on 2026-12-23: 0.1.1 is published for the five crates, `rustiphy-server` for the first time. docs.rs builds their pages by itself.
+
+For the next one, raise `version` in `[workspace.package]` and in the four `rustiphy` lines of `[workspace.dependencies]` of `Cargo.toml`, run `cargo update --workspace --offline`, commit, then:
 
 ```sh
-cargo publish -p rustiphy-core
-cargo publish -p rustiphy-compact
-cargo publish -p rustiphy-llm
-cargo publish -p rustiphy-server
-cargo publish -p rustiphy
+cargo publish --workspace --locked --dry-run
+cargo publish --workspace --locked
 ```
 
-`rustiphy-server` has never been published: its docs.rs page appears after this step. Then update the texts that call the release older: the `Local CLI` note, `README.md` and `site/llms.txt`.
+It publishes in the order of the dependencies. Then tag the commit, push, and update the version in the `Local CLI` note of the page, `README.md` and `site/llms.txt`.
 
 ## 6. Links from other sites
 
-- Official MCP Registry, <https://registry.modelcontextprotocol.io>: it accepts Cargo packages. The README of the published crate must contain `mcp-name: ` followed by the name used in `server.json`, so add it before step 5. Its docs are in <https://github.com/modelcontextprotocol/registry>.
+- Official MCP Registry, <https://registry.modelcontextprotocol.io>: it accepts Cargo packages. The README of the published crate must contain `mcp-name: ` followed by the name used in `server.json`, so add it before the next release. Its docs are in <https://github.com/modelcontextprotocol/registry>.
 - Directories: Glama, Smithery, PulseMCP, mcp.so and the `punkpeye/awesome-mcp-servers` list on GitHub. Read the rules of each one, and give the same name, short description and link everywhere.
 - The GitHub profile `truekiwwy` has no website: set `https://rustiphy.xyz/`.
 - One short technical post, on Show HN, `r/rust`, `r/LocalLLaMA` or dev.to, built on `benchmarks/overview_bench.py`: the method, the figures, and where the gain is small (1.4x to 2x on a single symbol). One post per place, no repeats.
