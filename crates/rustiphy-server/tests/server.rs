@@ -673,6 +673,11 @@ async fn repositories_stay_under_the_size_limit() {
             .tool(&key, "get_symbol_source", json!({"symbol": "apply_fee"}))
             .await;
         assert!(found.contains("amount + 7"), "{found}");
+        // The operator reads the error next to the commit still served.
+        let commit = state["commit"].as_str().unwrap();
+        let html = t.page(&op, "/admin/orgs/acme").await.text().await.unwrap();
+        let shown = format!("(queries still use {})", &commit[..12]);
+        assert!(html.contains(&shown), "{html}");
     }
 
     // Back to a reasonable size, it syncs again.

@@ -471,7 +471,7 @@ impl RustiphyMcp {
     }
 
     #[tool(
-        description = "Who calls, uses, imports or contains a symbol. Run before changing a signature or deleting code."
+        description = "Who calls, uses, imports or contains a symbol. Run before changing a signature or deleting code. Can miss callers outside Rust, Python, JavaScript and TypeScript."
     )]
     async fn find_callers(
         &self,

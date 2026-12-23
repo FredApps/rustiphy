@@ -864,10 +864,18 @@ fn repositories(body: &mut String, forms: &Forms<'_>, org: &Org, user: &User) {
                 SyncStatus::Failed => "failed",
                 _ => "muted",
             };
+            // On success, `detail` already is the commit.
+            let serving = match (r.sync.status, &r.sync.commit) {
+                (SyncStatus::Failed, Some(commit)) => {
+                    let short: String = commit.chars().take(12).collect();
+                    format!(" (queries still use {})", esc(&short))
+                }
+                _ => String::new(),
+            };
             let _ = write!(
                 rows,
                 "<tr><td>{repo}</td><td>{}</td><td>{}</td>\
-                 <td><span class=\"{class}\">{}</span> {}</td><td>{}</td><td>{actions}</td></tr>",
+                 <td><span class=\"{class}\">{}</span> {}{serving}</td><td>{}</td><td>{actions}</td></tr>",
                 esc(&r.remote),
                 esc(&r.branch),
                 r.sync.status.as_str(),
