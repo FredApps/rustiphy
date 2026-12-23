@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rustiphy | Security of the Hosted Code Graph</title>
+<meta name="description" content="What the hosted rustiphy server stores, what it protects, what its operator can see, and how to leave with your graph on your own server.">
+<meta name="robots" content="index, follow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f2f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#123d6a" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://rustiphy.xyz/security.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rustiphy">
+<meta property="og:url" content="https://rustiphy.xyz/security.html">
+<meta property="og:title" content="rustiphy | Security of the Hosted Code Graph">
+<meta property="og:description" content="What the hosted rustiphy server stores, what it protects, what its operator can see, and how to leave with your graph on your own server.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=d7529493">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2a0b5ea0">
+<link rel="stylesheet" href="style.css?v=0767670b">
+</head>
+<body class="page">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="/">
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3 10 10 3 17M10 10h8"/><path class="node" d="M6 6h8v8H6z"/></svg>
+      rustiphy
+    </a>
+    <nav aria-label="Main">
+      <a href="/#steps">Steps</a>
+      <a href="/#scale">Scale</a>
+      <a href="/#pricing">Pricing</a>
+      <a href="/#cli">CLI</a>
+      <a href="/#faq">FAQ</a>
+      <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
+    </nav>
+    <a class="button primary" href="/#access">Join the pilot</a>
+  </div>
+</header>
+
+<main id="main">
+  <section>
+    <div class="wrap">
+      <div class="head"><h1>Security</h1><p>For the hosted server. The local CLI works offline and sends your code nowhere.</p></div>
+      <p>This page lists what the server protects, what it does not, and what is still to be written. Last reviewed on 24 December 2026.</p>
+    </div>
+  </section>
+  <section id="protects">
+    <div class="wrap">
+      <div class="head"><h2>What is protected</h2><p>Each point comes from the public code of the server.</p></div>
+      <dl class="record">
+        <div><dt>Read only access</dt><dd>A GitHub or GitLab token belongs to one organization and one host. Create it with read access only: the server never pushes, and never sends the token to another host.</dd></div>
+        <div><dt>Small clone</dt><dd>The server clones only the branch you choose, one commit deep by default. Git runs without hooks, submodules, symbolic links or redirects.</dd></div>
+        <div><dt>Removal</dt><dd>When you remove a repository, its clone and index are deleted from the disk.</dd></div>
+        <div><dt>API keys</dt><dd>Shown once, stored as salted hashes, limited to an organization, and revocable at any time.</dd></div>
+        <div><dt>People</dt><dd>Roles limit who can add repositories, create keys and manage members. Admin sessions end after 12 hours.</dd></div>
+        <div><dt>Audit log</dt><dd>Changes to repositories, keys, members and plans are recorded with their author and time. The last 500 entries of each organization are kept.</dd></div>
+        <div><dt>Container</dt><dd>Runs without root, on a read only file system, with no Linux capability. Only its data volume and a temporary folder can be written.</dd></div>
+        <div><dt>Logs</dt><dd>No token, no query and no source code in the server logs. They do hold client addresses.</dd></div>
+        <div><dt>Webhooks</dt><dd>Every push notice must carry a valid signature, or it is refused.</dd></div>
+        <div><dt>Single sign-on</dt><dd>Optional, through OIDC. Tested against a simulated provider only, not yet with a real one.</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section id="limits" class="band">
+    <div class="wrap">
+      <div class="head"><h2>What you should know first</h2><p>The parts that are not covered, or depend on trust.</p></div>
+      <dl class="record">
+        <div><dt>Operator access</dt><dd>The person who runs the server can technically read the code stored on it. If that is not acceptable, host the server yourself.</dd></div>
+        <div><dt>After you stop</dt><dd>A lower plan, a suspension or a cancellation stops the service but deletes nothing. Remove your repositories yourself, or ask for it.</dd></div>
+        <div><dt>Traces of a removed repository</dt><dd>Names and links taken from it stay in the workspace until its next rebuild. The audit log keeps its address.</dd></div>
+        <div><dt>Certification</dt><dd>None. No external audit and no penetration test.</dd></div>
+        <div><dt>Language model</dt><dd>None is involved: your code is not sent to a model provider by the server. The agent you connect sends what it reads to its own provider.</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section id="operator">
+    <div class="wrap">
+      <div class="head"><h2>Who runs it</h2><p>Where the hosted server runs, and how to reach us.</p></div>
+      <dl class="record">
+        <div><dt>Seller and billing</dt><dd>Private pilot (free, no billing active yet). Legal and billing entity details will be published before paid plans open.</dd></div>
+        <div><dt>Hosting provider</dt><dd>Self-hosted personal server (homelab, no third-party cloud host)</dd></div>
+        <div><dt>Country of the data</dt><dd>France</dd></div>
+        <div><dt>Disk encryption</dt><dd>No full-disk encryption configured (LUKS not enabled); services run isolated inside containers with no direct public server access.</dd></div>
+        <div><dt>Backup retention</dt><dd>1 year</dd></div>
+        <div><dt>Report a vulnerability</dt><dd><a href="mailto:contact@rustiphy.xyz?subject=rustiphy%20security">contact@rustiphy.xyz</a>. Not in a public issue.</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section id="exit" class="band">
+    <div class="wrap">
+      <div class="head"><h2>Leave without loss</h2><p>The hosted server and the one you can run are the same MIT program.</p></div>
+      <dl class="record">
+        <div><dt>1. Start your server</dt><dd>Docker Compose, behind your reverse proxy. The steps are in <a href="https://github.com/truekiwwy/rustiphy/blob/main/docs/SERVER_DEPLOY.md">the deployment guide</a>.</dd></div>
+        <div><dt>2. Remove the limits</dt><dd>Set <code>edition = "self-hosted-unlimited"</code>. No plan, no payment.</dd></div>
+        <div><dt>3. Add your repositories</dt><dd>The graph is rebuilt from your code, so there is nothing to export. Create new keys and webhooks.</dd></div>
+        <div><dt>4. Change the address</dt><dd>Point your agents at the new MCP address, then remove your repositories from the hosted server.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="sheet">
+      <div class="about">
+        <a class="name" href="/">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3 10 10 3 17M10 10h8"/><path class="node" d="M6 6h8v8H6z"/></svg>
+          rustiphy
+        </a>
+        <p>Multi-repo code graph for coding agents. MIT CLI and server.</p>
+        <a class="source" href="https://github.com/truekiwwy/rustiphy"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>truekiwwy/rustiphy <span class="stars"></span></a>
+      </div>
+      <ul class="stamp">
+        <li>Private pilot</li>
+        <li>Manual org activation</li>
+        <li>No third party cookies</li>
+      </ul>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <a href="/#steps">Steps</a>
+        <a href="/#scale">Scale</a>
+        <a href="/#compare">Compare</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/#cli">CLI</a>
+        <a href="/#faq">FAQ</a>
+      </nav>
+      <nav aria-label="Developers">
+        <h2>Developers</h2>
+        <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
+        <a href="https://github.com/truekiwwy/rustiphy/issues">Report a bug</a>
+        <a href="https://github.com/truekiwwy/rustiphy#readme">README</a>
+        <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Benchmark method</a>
+      </nav>
+      <nav aria-label="Trust">
+        <h2>Trust</h2>
+        <a href="https://github.com/truekiwwy/rustiphy/blob/main/LICENSE">MIT license</a>
+        <a href="security.html">Security</a>
+        <a href="/#terms">Pilot terms</a>
+        <span>No trackers</span>
+      </nav>
+    </div>
+    <div class="legal">
+      <p>© 2026 truekiwwy. MIT license · Self hostable or hosted</p>
+      <p>No trackers. No third party cookies.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

@@ -269,7 +269,7 @@ figcaption { margin-top: 14px; font-size: 14px; color: var(--muted); }
 .pick:has(strong:empty) { opacity: 0; pointer-events: none; }
 .pick:has(strong:empty) button { visibility: hidden; }
 /* Isometric drawing. Files to scale, in tokens: tenant.rs 10,904, admin.rs 9,255, http.rs 3,879,
-   sync.rs 1,927, lib.rs 1,725, webhook.rs 956. The slice, 504, is 3 times thicker than scale. */
+   sync.rs 1,927, lib.rs 1,789, webhook.rs 956. The slice, 504, is 3 times thicker than scale. */
 .iso { --slide: -8.7px 5px; pointer-events: none; display: block; width: 100%; max-width: 440px; margin: auto; }
 .iso .bevel { fill: rgb(236 245 255 / 46%); }
 .iso .rim, .iso .ridge { fill: none; stroke: #f1f7ff; stroke-width: 0.9; stroke-linejoin: round; }
@@ -378,16 +378,26 @@ figcaption { margin-top: 14px; font-size: 14px; color: var(--muted); }
 .others h3 { padding-right: 20px; }
 .others li { display: grid; grid-template-columns: 124px 1fr; align-items: start; gap: 0 20px; padding-inline: 20px 0; border-top: 1px solid var(--seam); }
 .others li:last-child { border-bottom: 1px solid var(--seam); }
-.others a { display: inline-flex; align-items: center; min-height: 48px; font-weight: 650; }
+.others :is(a, b) { display: inline-flex; align-items: center; min-height: 48px; font-weight: 650; }
 @media (hover: hover) and (pointer: fine) {
   .others a:hover { color: var(--amber-text); }
 }
 .others span { padding-block: 12px; color: var(--muted); }
 
+.tools { margin: 56px 0 24px; }
+
+/* Security page: a title, then sections of label and fact. */
+.page h1 { font-size: clamp(2.25rem, 6vw, 4rem); }
+.page .head + .record { margin-top: 0; }
+.record { border-bottom: 1px solid var(--seam); }
+.record div { display: grid; grid-template-columns: 26% 1fr; gap: 4px 20px; padding-block: 14px; border-top: 1px solid var(--seam); }
+.record dt { font-weight: 650; }
+.record dd { max-width: 72ch; color: var(--muted); overflow-wrap: anywhere; }
+
 /* Pricing */
 .capacity { display: grid; grid-template-columns: 1fr 1.25fr; margin-bottom: 16px; border: 1px solid var(--seam); border-radius: var(--radius-card); background: var(--ground); }
 .choice { display: grid; grid-template-rows: auto 1fr; gap: 24px; padding: 24px; }
-[role="tablist"] { display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border: 1px solid var(--seam); border-radius: 8px; background: var(--band); }
+[role="tablist"] { display: grid; grid-template-columns: repeat(2, 1fr); padding: 3px; border: 1px solid var(--seam); border-radius: 8px; background: var(--band); }
 [role="tab"] { min-height: 44px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); font: 600 16px/1 var(--sans); cursor: pointer; transition: color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out; }
 @media (hover: hover) and (pointer: fine) {
   [role="tab"]:hover { color: var(--ink); }
@@ -418,9 +428,6 @@ figcaption { margin-top: 14px; font-size: 14px; color: var(--muted); }
 }
 /* Gauges are shares of the team plan. */
 .limits .rail i { background: var(--amber-text); transform-origin: 0 50%; animation: measure 500ms cubic-bezier(0.16, 1, 0.3, 1); }
-.w0 { width: 0; }
-.m1 { width: 1%; }
-.w1 { width: 3.333%; }
 .m10 { width: 10%; }
 .w10 { width: 33.333%; }
 .w30 { width: 100%; }
@@ -428,8 +435,8 @@ figcaption { margin-top: 14px; font-size: 14px; color: var(--muted); }
 .capacity figcaption { margin: 0; padding: 14px 20px; border-top: 1px solid var(--seam); background: var(--ground); font-size: 13px; line-height: 1.4; }
 .capacity figcaption strong { display: block; font-size: 18px; letter-spacing: -0.02em; color: var(--ink); }
 .capacity [class*="for-"] { display: none; }
-[data-plan="free"] .for-free, [data-plan="pro"] .for-pro, [data-plan="team"] .for-team { display: block; }
-/* One block is one hosted repository: 1, then 9 more, then 20 more, along the diagonals.
+[data-plan="pro"] .for-pro, [data-plan="team"] .for-team { display: block; }
+/* One block is one hosted repository: 10, then 20 more, along the diagonals.
    A lit copy waits under each block. The plan decides which copies rise, nearest first. */
 .blocks { display: block; width: 100%; max-width: 520px; margin: auto; }
 .blocks path { stroke-linejoin: round; }
@@ -439,24 +446,22 @@ figcaption { margin-top: 14px; font-size: 14px; color: var(--muted); }
 .tile { fill: transparent; pointer-events: all; }
 .ghost { fill: none; stroke: var(--ghost, transparent); stroke-width: 1.2; stroke-dasharray: 4 3; pointer-events: none; }
 .blocks > path, .blocks > circle { pointer-events: none; }
-.dim, .lead, .lid { fill: none; stroke: var(--amber); }
+.dim, .lead { fill: none; stroke: var(--amber); }
 circle.lead { fill: var(--amber); stroke: none; }
-.lid { stroke: #ffe3a1; stroke-dasharray: 4 3; }
 .blue, .amber { opacity: 0; transform: translateY(10px); --wait: calc(var(--d, 0) * 45ms); }
 .blocks g > use { transition: opacity 240ms ease-out var(--wait, 0s), transform 460ms cubic-bezier(0.16, 1, 0.3, 1) var(--wait, 0s), translate 200ms var(--ease); }
-[data-plan="free"] .z1 .amber, [data-plan="pro"] .z1 .blue, [data-plan="pro"] .z2 .amber,
+[data-plan="pro"] :is(.z1, .z2) .amber,
 [data-plan="team"] :is(.z1, .z2) .blue, [data-plan="team"] .z3 .amber { opacity: 1; transform: none; }
 .blocks.dark :is(.blue, .amber):is(.blue, .amber) { opacity: 0; transform: translateY(10px); }
 @media (hover: hover) and (pointer: fine) {
   .blocks g[class]:hover { --lip: #fff; filter: brightness(1.14); }
   .blocks g[class]:hover > use:not(.hit) { translate: 0 -4px; }
   /* Pointing at another plan outlines what it would light, in amber, or put out, in ice blue. */
-  [data-plan="free"]:has(#tab-pro:hover, #tab-team:hover) .z2, .capacity:not([data-plan="team"]):has(#tab-team:hover) .z3 { --ghost: rgb(242 193 78 / 62%); }
-  .capacity:not([data-plan="free"]):has(#tab-free:hover) .z2, [data-plan="team"]:has(#tab-free:hover, #tab-pro:hover) .z3 { --ghost: rgb(207 226 247 / 62%); }
-  .capacity:not([data-plan="free"]):has(#tab-free:hover) .z2 > .amber, [data-plan="team"]:has(#tab-free:hover) .z2 > .blue, [data-plan="team"]:has(#tab-free:hover, #tab-pro:hover) .z3 > .amber { --wait: 0s; }
-  [data-plan="pro"]:has(#tab-free:hover) .z2 > .amber, [data-plan="team"]:has(#tab-free:hover) .z2 > .blue, [data-plan="team"]:has(#tab-free:hover, #tab-pro:hover) .z3 > .amber { opacity: 0.5; }
+  [data-plan="pro"]:has(#tab-team:hover) .z3 { --ghost: rgb(242 193 78 / 62%); }
+  [data-plan="team"]:has(#tab-pro:hover) .z3 { --ghost: rgb(207 226 247 / 62%); }
+  [data-plan="team"]:has(#tab-pro:hover) .z3 > .amber { --wait: 0s; opacity: 0.5; }
   /* The Repositories row answers in the drawing: the lit blocks rise in turn. */
-  .capacity:has(dl div:nth-child(2):hover) .z1, .capacity:not([data-plan="free"]):has(dl div:nth-child(2):hover) .z2, .capacity[data-plan="team"]:has(dl div:nth-child(2):hover) .z3 { --lip: #fff; animation: nudge 520ms ease-in-out calc(var(--d, 0) * 45ms); }
+  .capacity:has(dl div:nth-child(2):hover) :is(.z1, .z2), .capacity[data-plan="team"]:has(dl div:nth-child(2):hover) .z3 { --lip: #fff; animation: nudge 520ms ease-in-out calc(var(--d, 0) * 45ms); }
 }
 @keyframes nudge { 45% { translate: 0 -4px; } }
 .d1 { --d: 1; }
@@ -484,6 +489,7 @@ circle.lead { fill: var(--amber); stroke: none; }
 .plans dt { color: var(--muted); }
 .plans dd { font-weight: 650; }
 .terms-title { margin-top: 56px; }
+.terms-title + .capacity { margin-top: 20px; }
 .terms { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 16px; border: 1px solid var(--seam); border-radius: var(--radius-card); background: var(--ground); }
 .terms div { padding: 16px 20px; }
 .terms div + div { border-left: 1px solid var(--seam); }
@@ -700,9 +706,10 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   .versus tbody th { background: var(--ground); }
   .versus td span { display: block; }
   .versus td span::before { display: block; width: 9px; margin: 0 0 6px; }
+  .record div { grid-template-columns: minmax(0, 1fr); }
   .others { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .others li { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
-  .others a { min-height: 44px; }
+  .others :is(a, b) { min-height: 44px; }
   .others span { padding-block: 0 14px; }
   .sheet { grid-template-columns: 1fr 1fr; gap: 28px 20px; }
   .about, .stamp { grid-column: 1 / -1; }

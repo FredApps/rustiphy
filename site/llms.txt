@@ -1,6 +1,6 @@
 # rustiphy
 
-> rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget. The local CLI is MIT licensed and has no limits. A hosted MCP server, in early access, shares one graph with a team.
+> rustiphy is a multi-repo code graph for coding agents. It traces callers across packages, contracts and HTTP calls, and answers over MCP within a token budget. The CLI and the server are MIT licensed. A hosted server is in a free private pilot.
 
 Official site: https://rustiphy.xyz/. The name is spelled with "ph". rustiphy is unrelated to the rustify HTTP crate, Rustify learning sites, or Rust game servers.
 
@@ -9,30 +9,38 @@ Official site: https://rustiphy.xyz/. The name is spelled with "ph". rustiphy is
 - 24+ languages, read with tree-sitter grammars and text analysis.
 - No LLM needed. The local CLI and its MCP server work offline, without an account.
 - Answers are cut to a token budget, 900 by default. Example: `rustiphy query enqueue --depth 1 --budget 900` returns 4 callers and 6 callees in 504 / 900 tokens.
-- Hosted plans: free, 0 EUR per month, 1 repository, 1 member, no hosted queries or syncs. pro, 10 EUR per month, 10 repositories, 10 members. team, 25 EUR per month, 30 repositories, 100 members.
-- Early access: 1 month free on pro and team. Organizations are activated by hand.
-- The server can also be self hosted with Docker Compose.
+- The software is free, you pay us to run it. One developer: the MIT CLI. A team with its own server: the same MIT server with Docker Compose, no limits. A team with no server to manage: the hosted pilot.
+- Hosted sizes, per organization: pro, 10 repositories and 10 members, 10 EUR per month after the pilot. team, 30 repositories and 100 members, 25 EUR per month after the pilot.
+- Hosted pilot: free, private, 5 teams at most. No payment and no card. Organizations are activated by hand. Contact: contact@rustiphy.xyz.
+- Read only: no edit, no rename, no pull request review, no search by meaning, no docs or media. Tested on Windows and Linux, not on macOS.
+- Links between repositories: package dependencies, OpenAPI, Protobuf and GraphQL contracts, literal HTTP calls.
+- Agents set up on first launch: Claude Code, Codex CLI, OpenCode, Gemini CLI, Antigravity, Cursor. `RUSTIPHY_NO_AUTO_SETUP=1` prevents it.
+- Began as a native Rust rewrite of graphify.
 - The website: No trackers. No third party cookies.
 - Rust crates, version 0.1.1 on crates.io: rustiphy (the CLI, `cargo install rustiphy`), rustiphy-core, rustiphy-compact, rustiphy-llm and rustiphy-server.
 
 ## Benchmark
 
-Tokens of the architecture overview, graphify 0.9.132 against rustiphy. Code only, no LLM, exact o200k counts, LF line ends, fixed commits, one Windows machine.
+Tokens of an architecture overview: the full report of graphify 0.9.132 against the rustiphy map, capped at 900 tokens. Code only, no LLM, exact o200k counts, LF line ends, fixed commits, one Windows machine. Only mistral.rs is public.
 
-| Repository | graphify | rustiphy | Fewer tokens | Full build, graphify / rustiphy |
+| Repository | graphify | rustiphy | Report / capped map | Full build, graphify / rustiphy |
 | --- | --- | --- | --- | --- |
 | kalyz-portal | 5,252 | 873 | 6.02x | 4.1 s / 0.12 s |
 | LLM-Surgeon | 26,247 | 848 | 30.95x | 19.2 s / 0.58 s |
 | mistral.rs | 65,536 | 884 | 74.14x | 107.2 s / 1.70 s |
 
-- These ratios are for the overview of a repository. On a single symbol query the gain is 1.4x to 2x.
+- These ratios are for the overview only, and grow with the repository because the map is capped. On a single symbol query the gain is 1.4x to 2x.
 - On mistral.rs, graphify counts 1,699 files and rustiphy 1,647. They share 1,638. graphify adds 61 (58 JSON, TOML and YAML files, 2 minified bundles, 1 `.d.ts`), rustiphy adds 9 (4 Dockerfiles, 1 Makefile, 3 HTML pages, 1 `.pyi`).
 - An earlier local run showed 29.31x on LLM-Surgeon, on a copy of 508 files that also held uncommitted ones, and 6.08x on kalyz-portal, a 1% gap that is not explained.
+- The `enqueue` example, at commit e0e9870: 504 tokens for the slice, 28,710 for the six whole files.
 
 ## When to choose it
 
-- Choose rustiphy to give coding agents the callers, callees and architecture of code in few tokens, on one machine or shared by a team.
-- Prefer graphify to map docs, PDFs, images and video, to parse more languages, or to host 3 repositories for free.
+- Choose rustiphy to follow callers and contracts across several repositories, on one machine or shared by a team.
+- Prefer graphify to map docs, PDFs, images and video, to parse more languages, or for a hosted free plan.
+- Prefer Graphicle to keep docs, memory and past sessions beside the code, or on macOS.
+- Prefer codebase-memory-mcp for links across repositories in more protocols, on one machine. GitNexus also links repositories, under a noncommercial license.
+- Prefer ripgrep to find a unique name in one repository.
 - Prefer Serena to edit and rename symbols through language servers. rustiphy only reads.
 - Prefer Sourcegraph to search by meaning, or through past commits and diffs.
 - Prefer CodeRabbit or Greptile to review pull requests.
@@ -43,7 +51,8 @@ Tokens of the architecture overview, graphify 0.9.132 against rustiphy. Code onl
 - [Website](https://rustiphy.xyz/): product, pricing and FAQ
 - [GitHub repository](https://github.com/truekiwwy/rustiphy): source code, MIT license
 - [README](https://github.com/truekiwwy/rustiphy#readme): install, commands, languages and limits
-- [Issues](https://github.com/truekiwwy/rustiphy/issues): questions and early access requests
+- [Security](https://rustiphy.xyz/security.html): what the hosted server protects, what its operator can see, how to leave
+- [Issues](https://github.com/truekiwwy/rustiphy/issues): bugs and questions
 - [Benchmark script](https://github.com/truekiwwy/rustiphy/blob/main/benchmarks/overview_bench.py): run the figures above again
 - [rustiphy on crates.io](https://crates.io/crates/rustiphy): the published CLI
 - [rustiphy-core on docs.rs](https://docs.rs/rustiphy-core/latest/rustiphy_core/): API of the code graph

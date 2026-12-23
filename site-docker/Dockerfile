@@ -1,6 +1,6 @@
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine AS public
 # Listed one by one so that _headers and dotfiles can never be published.
-COPY site/index.html site/style.css site/motion.js \
+COPY site/index.html site/security.html site/style.css site/motion.js \
     site/robots.txt site/sitemap.xml site/llms.txt \
     site/og-image.png site/favicon.svg site/apple-touch-icon.png /public/
 

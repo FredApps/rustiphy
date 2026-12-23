@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rustiphy | Live Code Graph and Shared MCP Server for Agents</title>
-<meta name="description" content="rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget.">
+<title>rustiphy | Multi-Repo Code Graph for Coding Agents over MCP</title>
+<meta name="description" content="rustiphy is a multi-repo code graph for coding agents. It traces callers across packages, contracts and HTTP calls, and answers over MCP within a token budget.">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f2f5f8" media="(prefers-color-scheme: light)">
@@ -14,22 +14,22 @@
 <meta property="og:site_name" content="rustiphy">
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://rustiphy.xyz/">
-<meta property="og:title" content="rustiphy: one live code graph for your repositories and agents">
-<meta property="og:description" content="rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget.">
+<meta property="og:title" content="rustiphy: the multi-repo code graph for coding agents">
+<meta property="og:description" content="rustiphy is a multi-repo code graph for coding agents. It traces callers across packages, contracts and HTTP calls, and answers over MCP within a token budget.">
 <meta property="og:image" content="https://rustiphy.xyz/og-image.png?v=e561dcca">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="rustiphy. One live code graph. Every repo, every agent. The enqueue slice uses 504 of 900 tokens.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="rustiphy: one live code graph for your repositories and agents">
-<meta name="twitter:description" content="rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget.">
+<meta name="twitter:title" content="rustiphy: the multi-repo code graph for coding agents">
+<meta name="twitter:description" content="rustiphy is a multi-repo code graph for coding agents. It traces callers across packages, contracts and HTTP calls, and answers over MCP within a token budget.">
 <meta name="twitter:image" content="https://rustiphy.xyz/og-image.png?v=e561dcca">
 <meta name="twitter:image:alt" content="rustiphy. One live code graph. Every repo, every agent. The enqueue slice uses 504 of 900 tokens.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=d7529493">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2a0b5ea0">
-<link rel="stylesheet" href="style.css?v=3e82b5dd">
-<script src="motion.js?v=758929fd" defer></script>
+<link rel="stylesheet" href="style.css?v=0767670b">
+<script src="motion.js?v=2be5e6b9" defer></script>
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -59,7 +59,7 @@
    "@id": "https://rustiphy.xyz/#software",
    "name": "rustiphy",
    "url": "https://rustiphy.xyz/",
-   "description": "rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget.",
+   "description": "rustiphy is a multi-repo code graph for coding agents. It traces callers across packages, contracts and HTTP calls, and answers over MCP within a token budget.",
    "applicationCategory": "DeveloperApplication",
    "operatingSystem": "Windows, Linux",
    "license": "https://github.com/truekiwwy/rustiphy/blob/main/LICENSE",
@@ -83,7 +83,7 @@
     {
      "@type": "Offer",
      "name": "free",
-     "description": "One developer, one machine.",
+     "description": "MIT licensed CLI, and MIT licensed server to host yourself, without limits.",
      "price": "0",
      "priceCurrency": "EUR",
      "url": "https://rustiphy.xyz/#pricing"
@@ -91,7 +91,7 @@
     {
      "@type": "Offer",
      "name": "pro",
-     "description": "One shared graph for a team.",
+     "description": "Hosted server, per organization, after the free pilot. 10 members, 10 repositories.",
      "price": "10",
      "priceCurrency": "EUR",
      "url": "https://rustiphy.xyz/#pricing"
@@ -99,7 +99,7 @@
     {
      "@type": "Offer",
      "name": "team",
-     "description": "More people and repositories.",
+     "description": "Hosted server, per organization, after the free pilot. 100 members, 30 repositories.",
      "price": "25",
      "priceCurrency": "EUR",
      "url": "https://rustiphy.xyz/#pricing"
@@ -128,18 +128,18 @@
    "mainEntity": [
     {
      "@type": "Question",
-     "name": "How does the free month work?",
+     "name": "How does the pilot work?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of your plan. You pay nothing to start."
+      "text": "The hosted server is in a free private pilot, for 5 teams at most. Write to us: we create your organization by hand, with the limits of pro or team. No payment and no card during the pilot."
      }
     },
     {
      "@type": "Question",
-     "name": "How do I pay after the free month?",
+     "name": "What happens after the pilot?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "We renew each month with you by hand: crypto until March 2027, then card via Polar. If you stop, hosted queries and syncs stop too."
+      "text": "Hosting will cost 10 EUR (pro) or 25 EUR (team) a month for the whole organization. Card payment, through Polar, opens only once we have tested it for real. You choose to continue, or you move to the same MIT server on your own machine."
      }
     },
     {
@@ -156,6 +156,14 @@
      "acceptedAnswer": {
       "@type": "Answer",
       "text": "The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Where does my code go?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "With the CLI, nowhere: it works offline. With the hosted server, a clone and its index stay on our server, and its operator can technically read them. The security page lists what is protected and what is not."
      }
     },
     {
@@ -188,24 +196,24 @@
       <a href="#faq">FAQ</a>
       <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
     </nav>
-    <a class="button primary" href="#access">Request access</a>
+    <a class="button primary" href="#access">Join the pilot</a>
   </div>
 </header>
 
 <main id="main">
   <section class="hero">
     <div class="wrap">
-      <p class="tag fade">Early access · 1 month free</p>
-      <h1 class="fade"><span>One live code graph.</span> <span>Every repo, every agent.</span></h1>
+      <p class="tag fade">Private pilot · free for 5 teams</p>
+      <h1 class="fade"><span>Multi-repo code graph</span> <span>for coding agents.</span></h1>
       <div class="pitch fade">
-        <p>Agents ask for a symbol over MCP and get its callers and callees, not whole files.</p>
-        <p class="actions"><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request access</a><a class="button" href="#pricing">See pricing</a></p>
+        <p>Trace callers across packages, contracts and HTTP calls, where <code>grep</code> is not enough.</p>
+        <p class="actions"><a class="button primary" href="mailto:contact@rustiphy.xyz?subject=rustiphy%20pilot">Join the pilot</a><a class="button" href="#pricing">See pricing</a></p>
       </div>
       <ul class="facts fade">
         <li>24+ languages</li>
         <li>No LLM needed</li>
         <li>MIT license</li>
-        <li>Shared MCP</li>
+        <li>Read only</li>
       </ul>
 
       <figure>
@@ -217,7 +225,7 @@
                 <h2>Callers</h2>
                 <ul>
                   <li><button type="button" aria-pressed="false" data-sig="fn apply( app: &amp;Arc&lt;App&gt;, user: &amp;User, org: &amp;str, action: &amp;str, fields: &amp;Fields, ) -&gt; Result&lt;Option&lt;String&gt;, AppError&gt;"><code>apply</code><span>admin.rs:427</span></button></li>
-                  <li><button type="button" aria-pressed="false" data-sig="pub async fn start(config: Config) -&gt; Result&lt;Self&gt;"><code>Server::start</code><span>lib.rs:106</span></button></li>
+                  <li><button type="button" aria-pressed="false" data-sig="pub async fn start(config: Config) -&gt; Result&lt;Self&gt;"><code>Server::start</code><span>lib.rs:110</span></button></li>
                   <li><button type="button" aria-pressed="false" data-sig="pub fn receive( app: &amp;Arc&lt;App&gt;, host: GitHost, id: &amp;str, headers: &amp;HeaderMap, body: &amp;[u8], ) -&gt; Result&lt;Value, AppError&gt;"><code>receive</code><span>webhook.rs:83</span></button></li>
                   <li><button type="button" aria-pressed="false" aria-description="Signature truncated by query output" data-cut data-sig="async fn start_sync( State(app): State&lt;Arc&lt;App&gt;&gt;, Extension(client): Extension&lt;Client&gt;, Path((workspace, repo)): Path&lt;(S..."><code>start_sync</code><span>http.rs:270</span></button></li>
                 </ul>
@@ -283,17 +291,17 @@
 
   <section id="steps" class="band">
     <div class="wrap">
-      <div class="head"><h2>Three steps</h2><p>From a GitHub issue to a graph your whole team can query.</p></div>
+      <div class="head"><h2>Three steps</h2><p>For a team: one graph, updated on each push, with no server to manage.</p></div>
       <div class="pipeline scene">
       <ol class="steps">
         <li>
           <div class="panel">
             <span class="number" aria-hidden="true">01</span>
-            <h3>Request access</h3>
-            <p>Open a GitHub issue. We create your organization by hand and send access in private.</p>
+            <h3>Join the pilot</h3>
+            <p>Write to us. We create your organization by hand and send access in private.</p>
             <pre class="print"><code>plan     pro
 use      two repositories
-contact  your public handle</code></pre>
+contact  your email</code></pre>
           </div>
         </li>
         <li>
@@ -326,7 +334,7 @@ contact  your public handle</code></pre>
 
   <section id="scale">
     <div class="wrap">
-      <div class="head"><h2>Constant context</h2><p>Tokens an agent reads to learn an architecture. All bars share one scale.</p></div>
+      <div class="head"><h2>Constant context</h2><p>An architecture overview: the full report of graphify against a map capped at 900 tokens.</p></div>
       <div class="compare">
       <figure class="stack scene print">
         <svg class="iso" viewBox="-236 -188 392 338" role="group" aria-label="The six files behind the enqueue answer, and its slice">
@@ -337,13 +345,13 @@ contact  your public handle</code></pre>
             <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -47.2L0 20.3L0 37.5L-116.9 -30z"/><path fill="url(#f-right)" d="M0 20.3L116.9 -47.2L116.9 -30L0 37.5z"/><path fill="url(#f-top)" d="M-116.9 -47.2L0 -114.7L116.9 -47.2L0 20.3z"/><path fill="url(#f-shade)" d="M-116.9 -47.2L0 -114.7L116.9 -47.2L0 20.3z"/><path class="bevel" d="M-116.9 -47.2L0 20.3L116.9 -47.2L112.4 -47.2L0 17.7L-112.4 -47.2z"/><path class="rim" d="M-116.9 -47.2L0 20.3L116.9 -47.2"/><path class="ridge" d="M0 20.3L0 37.5"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="http.rs, 3,879 tokens" d="M-116.9 -47.2L0 -114.7L116.9 -47.2V-26L0 41.5L-116.9 -26z"/></g>
             <g class="slice"><g class="lift"><ellipse cx="-47.6" cy="-41.9" rx="142" ry="86" fill="url(#s-glow)"/><path fill="url(#s-left)" d="M-116.9 -67.9L0 -0.4L0 6.3L-116.9 -61.2z"/><path fill="url(#s-right)" d="M0 -0.4L116.9 -67.9L116.9 -61.2L0 6.3z"/><path fill="url(#s-top)" d="M-116.9 -67.9L0 -135.4L116.9 -67.9L0 -0.4z"/><path class="bevel" d="M-116.9 -67.9L0 -0.4L116.9 -67.9L112.4 -67.9L0 -3L-112.4 -67.9z"/><path class="rim" d="M-116.9 -67.9L0 -0.4L116.9 -67.9"/><path class="ridge" d="M0 -0.4L0 6.3"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="enqueue slice, 504 tokens" d="M-116.9 -67.9L0 -135.4L116.9 -67.9V-61.2L0 6.3L-116.9 -61.2z"/></g>
             <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -90.5L0 -23L0 -14.4L-116.9 -81.9z"/><path fill="url(#f-right)" d="M0 -23L116.9 -90.5L116.9 -81.9L0 -14.4z"/><path fill="url(#f-top)" d="M-116.9 -90.5L0 -158L116.9 -90.5L0 -23z"/><path class="bevel" d="M-116.9 -90.5L0 -23L116.9 -90.5L112.4 -90.5L0 -25.6L-112.4 -90.5z"/><path class="rim" d="M-116.9 -90.5L0 -23L116.9 -90.5"/><path class="ridge" d="M0 -23L0 -14.4"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="sync.rs, 1,927 tokens" d="M-116.9 -90.5L0 -158L116.9 -90.5V-77.9L0 -10.4L-116.9 -77.9z"/></g>
-            <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -102.2L0 -34.7L0 -27L-116.9 -94.5z"/><path fill="url(#f-right)" d="M0 -34.7L116.9 -102.2L116.9 -94.5L0 -27z"/><path fill="url(#f-top)" d="M-116.9 -102.2L0 -169.7L116.9 -102.2L0 -34.7z"/><path class="bevel" d="M-116.9 -102.2L0 -34.7L116.9 -102.2L112.4 -102.2L0 -37.3L-112.4 -102.2z"/><path class="rim" d="M-116.9 -102.2L0 -34.7L116.9 -102.2"/><path class="ridge" d="M0 -34.7L0 -27"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="lib.rs, 1,725 tokens" d="M-116.9 -102.2L0 -169.7L116.9 -102.2V-90.5L0 -23L-116.9 -90.5z"/></g>
+            <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -102.2L0 -34.7L0 -27L-116.9 -94.5z"/><path fill="url(#f-right)" d="M0 -34.7L116.9 -102.2L116.9 -94.5L0 -27z"/><path fill="url(#f-top)" d="M-116.9 -102.2L0 -169.7L116.9 -102.2L0 -34.7z"/><path class="bevel" d="M-116.9 -102.2L0 -34.7L116.9 -102.2L112.4 -102.2L0 -37.3L-112.4 -102.2z"/><path class="rim" d="M-116.9 -102.2L0 -34.7L116.9 -102.2"/><path class="ridge" d="M0 -34.7L0 -27"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="lib.rs, 1,789 tokens" d="M-116.9 -102.2L0 -169.7L116.9 -102.2V-90.5L0 -23L-116.9 -90.5z"/></g>
             <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -110.4L0 -42.9L0 -38.7L-116.9 -106.2z"/><path fill="url(#f-right)" d="M0 -42.9L116.9 -110.4L116.9 -106.2L0 -38.7z"/><path fill="url(#f-top)" d="M-116.9 -110.4L0 -177.9L116.9 -110.4L0 -42.9z"/><path fill="url(#f-shade)" d="M-116.9 -110.4L0 -177.9L116.9 -110.4L0 -42.9z"/><path class="bevel" d="M-116.9 -110.4L0 -42.9L116.9 -110.4L112.4 -110.4L0 -45.5L-112.4 -110.4z"/><path class="rim" d="M-116.9 -110.4L0 -42.9L116.9 -110.4"/><path class="ridge" d="M0 -42.9L0 -38.7"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="webhook.rs, 956 tokens" d="M-116.9 -110.4L0 -177.9L116.9 -110.4V-102.2L0 -34.7L-116.9 -102.2z"/></g>
             <g class="cad"><path d="M-210.4 -6.9V160"/><circle cx="-210.4" cy="-6.9" r="2.2"/><path d="M121.9 -110.4H142.9M121.9 67.5H142.9M136.9 -110.4V150"/><path class="tip" d="M136.9 -110.4l-3 9h6zM136.9 67.5l-3 -9h6z"/></g>
         </svg>
         <figcaption>
           <p><strong>504 tokens</strong> one slice of rustiphy</p>
-          <p><strong>6 whole files</strong> 28,646 tokens for the same answer</p>
+          <p><strong>6 whole files</strong> 28,710 tokens for the same answer</p>
           <div class="pick"><p aria-live="polite"><strong></strong><span></span></p><button type="button">Next</button><button type="button">Reset</button></div>
         </figcaption>
       </figure>
@@ -354,7 +362,7 @@ contact  your public handle</code></pre>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>5,252</b></dd></div>
             <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>873</b></dd></div>
           </dl>
-          <p class="ratio"><strong>6.02x</strong> fewer tokens</p>
+          <p class="ratio"><strong>6.02x</strong> report / capped map</p>
           <div class="proof" id="proof-kalyz"><div>
             <p><b>Tokens</b> <span>graphify 5,252, rustiphy 873</span></p>
             <p><b>Full build</b> <span>graphify 4.1 s, rustiphy 0.12 s</span></p>
@@ -367,7 +375,7 @@ contact  your public handle</code></pre>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>26,247</b></dd></div>
             <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>848</b></dd></div>
           </dl>
-          <p class="ratio"><strong>30.95x</strong> fewer tokens</p>
+          <p class="ratio"><strong>30.95x</strong> report / capped map</p>
           <div class="proof" id="proof-surgeon"><div>
             <p><b>Tokens</b> <span>graphify 26,247, rustiphy 848</span></p>
             <p><b>Full build</b> <span>graphify 19.2 s, rustiphy 0.58 s</span></p>
@@ -380,7 +388,7 @@ contact  your public handle</code></pre>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>65,536</b></dd></div>
             <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>884</b></dd></div>
           </dl>
-          <p class="ratio"><strong>74.14x</strong> fewer tokens</p>
+          <p class="ratio"><strong>74.14x</strong> report / capped map</p>
           <div class="proof" id="proof-mistral"><div>
             <p><b>Tokens</b> <span>graphify 65,536, rustiphy 884</span></p>
             <p><b>Full build</b> <span>graphify 107.2 s, rustiphy 1.70 s</span></p>
@@ -390,7 +398,8 @@ contact  your public handle</code></pre>
         </li>
       </ul>
       </div>
-      <p class="note">The stack is the <code>enqueue</code> query above. The six files are to scale, the slice is drawn 3 times thicker to stay visible. The bars compare <code>GRAPH_REPORT.md</code> of graphify 0.9.132 with <code>get_architecture_map</code> of rustiphy at its default budget. Same Windows machine, code only, no LLM, o200k tokens. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method in the README</a>.</p>
+      <p class="note"><b>On a single symbol the gain is 1.4x to 2x, not 74x.</b> The bars set a full report against a map with a fixed cap, so the gap grows with the repository. Only mistral.rs is public, so it is the only one you can measure again.</p>
+      <p class="note">The stack is the <code>enqueue</code> query above, at commit <code>e0e9870</code>. The six files are to scale, the slice is drawn 3 times thicker to stay visible. All bars share one scale and compare <code>GRAPH_REPORT.md</code> of graphify 0.9.132 with <code>get_architecture_map</code> of rustiphy at its default budget. Same Windows machine, code only, no LLM, o200k tokens. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method in the README</a>.</p>
       <p class="note">Measured at fixed commits with <a href="https://github.com/truekiwwy/rustiphy/blob/main/benchmarks/overview_bench.py">overview_bench.py</a>. Our first local run showed 29.31x on LLM-Surgeon, on a copy that also held uncommitted files, and 6.08x on kalyz-portal, a 1% gap we have not explained.</p>
     </div>
   </section>
@@ -406,19 +415,44 @@ contact  your public handle</code></pre>
           <tr role="row"><th scope="row" role="rowheader">Typed code graph</th><td role="cell" class="ours"><span class="yes">Calls and imports, 24+ languages</span></td><td role="cell"><span class="yes">Calls and imports, about 40 languages</span></td><td role="cell"><span class="no">Plain text</span></td></tr>
           <tr role="row"><th scope="row" role="rowheader">No LLM needed</th><td role="cell" class="ours"><span class="yes">Never needed</span></td><td role="cell"><span class="part">Not for code. Docs and media use one</span></td><td role="cell"><span class="yes">Nothing to build</span></td></tr>
           <tr role="row"><th scope="row" role="rowheader">Token budget bound</th><td role="cell" class="ours"><span class="yes">Maps and slices, 900 by default</span></td><td role="cell"><span class="part">CLI queries, 2,000 by default</span></td><td role="cell"><span class="no">Grows with the files</span></td></tr>
-          <tr role="row"><th scope="row" role="rowheader">Shared MCP server</th><td role="cell" class="ours"><span class="yes">Hosted from 10 EUR, or on your server</span></td><td role="cell"><span class="yes">Hosted, free for 3 repositories</span></td><td role="cell"><span class="no">Each agent reads alone</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader">Shared MCP server</th><td role="cell" class="ours"><span class="yes">On your server, or hosted pilot</span></td><td role="cell"><span class="yes">Hosted, with a free plan</span></td><td role="cell"><span class="no">Each agent reads alone</span></td></tr>
           <tr role="row"><th scope="row" role="rowheader">Local CLI limits</th><td role="cell" class="ours"><span class="yes">None, offline, no account</span></td><td role="cell"><span class="yes">None for code, offline</span></td><td role="cell"><span class="yes">No tool to install</span></td></tr>
           <tr role="row"><th scope="row" role="rowheader">License</th><td role="cell" class="ours"><span class="yes">MIT</span></td><td role="cell"><span class="yes">Apache 2.0</span></td><td role="cell"><span class="yes">None needed</span></td></tr>
           <tr role="row"><th scope="row" role="rowheader">Benchmark, 3 repos</th><td role="cell" class="ours"><span class="yes">848 to 884 tokens</span></td><td role="cell"><span class="part">5,252 to 65,536 tokens</span></td><td role="cell"><span class="no">Not measured</span></td></tr>
         </tbody>
       </table>
+      <div class="head tools"><h3>Other code graphs</h3><p>Read in their own repositories on 23 December 2026. No speed or accuracy ranking: we only measured graphify and Graphicle.</p></div>
+      <table class="versus" role="table">
+        <thead role="rowgroup">
+          <tr role="row"><td role="cell"></td><th scope="col" role="columnheader">License, language</th><th scope="col" role="columnheader">Links across repos</th><th scope="col" role="columnheader">Shared by a team</th></tr>
+        </thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th scope="row" role="rowheader"><a href="https://github.com/truekiwwy/rustiphy" rel="noopener">rustiphy</a></th><td role="cell"><span class="yes">MIT, Rust</span></td><td role="cell"><span class="yes">Packages, contracts, HTTP calls</span></td><td role="cell"><span class="yes">MIT server with roles, or hosted pilot</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><a href="https://github.com/Graphify-Labs/graphify" rel="noopener">graphify</a></th><td role="cell"><span class="yes">Apache 2.0, Python</span></td><td role="cell"><span class="part">Merges graphs. Links between repositories in its hosted product</span></td><td role="cell"><span class="yes">Hosted, with a free plan</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><a href="https://github.com/colbymchenry/codegraph" rel="noopener">codegraph</a></th><td role="cell"><span class="yes">MIT, TypeScript and Rust</span></td><td role="cell"><span class="part">Queries other indexed projects. No links between them in its README</span></td><td role="cell"><span class="part">Local. Hosted product in beta</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><a href="https://github.com/DeusData/codebase-memory-mcp" rel="noopener">codebase-memory-mcp</a></th><td role="cell"><span class="yes">MIT, C</span></td><td role="cell"><span class="yes">HTTP, gRPC, GraphQL and more</span></td><td role="cell"><span class="part">A graph file to commit</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><a href="https://github.com/abhigyanpatwari/GitNexus" rel="noopener">GitNexus</a></th><td role="cell"><span class="part">PolyForm Noncommercial, TypeScript</span></td><td role="cell"><span class="yes">Groups of repositories, matched by contract</span></td><td role="cell"><span class="yes">HTTP server, or paid enterprise offer</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><a href="https://github.com/Graphicle-AI/graphicle" rel="noopener">Graphicle</a></th><td role="cell"><span class="yes">Apache 2.0, Rust</span></td><td role="cell"><span class="part">Imports between projects. HTTP routes inside one project</span></td><td role="cell"><span class="yes">Free server with roles, docs and memory</span></td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><a href="https://github.com/ctxrs/graf" rel="noopener">graf</a></th><td role="cell"><span class="yes">Apache 2.0, Rust</span></td><td role="cell"><span class="part">Merges saved graphs</span></td><td role="cell"><span class="no">No server in its README</span></td></tr>
+        </tbody>
+      </table>
       <div class="others">
         <h3>Where others are better</h3>
         <ul>
-          <li><a href="https://github.com/Graphify-Labs/graphify" rel="noopener">graphify</a> <span>also maps docs, PDFs, images and video, parses more languages and hosts 3 repositories for free.</span></li>
+          <li><a href="https://github.com/Graphify-Labs/graphify" rel="noopener">graphify</a> <span>also maps docs, PDFs, images and video, parses more languages and has a hosted free plan.</span></li>
           <li><a href="https://sourcegraph.com/docs/api/mcp" rel="noopener">Sourcegraph</a> <span>searches by meaning, and through past commits and diffs. rustiphy matches names in the current code.</span></li>
           <li><a href="https://www.greptile.com/docs/introduction" rel="noopener">Greptile</a> <span>reviews your pull requests, and so does CodeRabbit. rustiphy does not.</span></li>
           <li><a href="https://github.com/oraios/serena" rel="noopener">Serena</a> <span>edits and renames symbols through language servers. rustiphy only reads.</span></li>
+          <li><a href="https://github.com/Graphicle-AI/graphicle" rel="noopener">Graphicle</a> <span>also keeps docs, memory and past sessions, runs on macOS, and parses more languages with a full grammar.</span></li>
+        </ul>
+      </div>
+      <div class="others">
+        <h3>What rustiphy does not do</h3>
+        <ul>
+          <li><b>Write</b> <span>No edit, no rename, no pull request review. It only reads.</span></li>
+          <li><b>Guess</b> <span>No search by meaning. A call it cannot prove is left out, so a list of callers can be incomplete.</span></li>
+          <li><b>Read docs</b> <span>Code only: no PDF, image, video or wiki.</span></li>
+          <li><b>macOS</b> <span>Tested on Windows and Linux. We have not tested it on macOS.</span></li>
         </ul>
       </div>
     </div>
@@ -426,26 +460,59 @@ contact  your public handle</code></pre>
 
   <section id="pricing" class="band">
     <div class="wrap">
-      <div class="head"><h2>Pricing</h2><p>Free on your machine. Paid when your team shares a hosted graph.</p></div>
+      <div class="head"><h2>Pricing</h2><p>The software is free. You pay us to run it.</p></div>
+      <ul class="plans">
+        <li class="">
+          <div class="plan"><h3>solo</h3></div>
+          <p class="price"><strong>0 EUR</strong>, MIT</p>
+          <p>One developer, one machine.</p>
+          <a class="button" href="#cli">Install CLI</a>
+          <dl>
+            <div><dt>Repositories</dt><dd>no limit</dd></div>
+            <div><dt>Members</dt><dd>no account</dd></div>
+            <div><dt>Graph updates</dt><dd>as you edit</dd></div>
+            <div><dt>Price later</dt><dd>0 EUR</dd></div>
+            <div><dt>You run</dt><dd>one binary</dd></div>
+          </dl>
+        </li>
+        <li class="">
+          <div class="plan"><h3>self-hosted</h3></div>
+          <p class="price"><strong>0 EUR</strong>, MIT</p>
+          <p>A team with its own server.</p>
+          <a class="button" href="https://github.com/truekiwwy/rustiphy/blob/main/docs/SERVER_DEPLOY.md">Deploy it</a>
+          <dl>
+            <div><dt>Repositories</dt><dd>no limit</dd></div>
+            <div><dt>Members</dt><dd>no limit</dd></div>
+            <div><dt>Graph updates</dt><dd>on each push</dd></div>
+            <div><dt>Price later</dt><dd>0 EUR</dd></div>
+            <div><dt>You run</dt><dd>Docker Compose</dd></div>
+          </dl>
+        </li>
+        <li class="featured">
+          <div class="plan"><h3>hosted</h3><span class="tag">5 teams max</span></div>
+          <p class="price"><strong>0 EUR</strong> during the pilot</p>
+          <p>A team with no server to manage.</p>
+          <a class="button primary" href="mailto:contact@rustiphy.xyz?subject=rustiphy%20pilot" aria-label="Join the hosted pilot">Join the pilot</a>
+          <dl>
+            <div><dt>Repositories</dt><dd>10 or 30</dd></div>
+            <div><dt>Members</dt><dd>10 or 100</dd></div>
+            <div><dt>Graph updates</dt><dd>on each push</dd></div>
+            <div><dt>Price later</dt><dd>10 or 25 EUR / month</dd></div>
+            <div><dt>You run</dt><dd>nothing</dd></div>
+          </dl>
+        </li>
+      </ul>
+      <p class="note">The self-hosted server has no limits with <code>edition = "self-hosted-unlimited"</code>. The two hosted sizes are below, priced for the whole organization, not per person.</p>
+
+      <h3 class="terms-title">Hosted sizes</h3>
       <div class="capacity" data-plan="pro">
         <div class="choice">
-          <div role="tablist" aria-label="Hosted limits by plan">
-            <button type="button" role="tab" id="tab-free" data-plan="free" aria-controls="limits-free" aria-selected="false" tabindex="-1">free</button>
+          <div role="tablist" aria-label="Hosted limits by size">
             <button type="button" role="tab" id="tab-pro" data-plan="pro" aria-controls="limits-pro" aria-selected="true">pro</button>
             <button type="button" role="tab" id="tab-team" data-plan="team" aria-controls="limits-team" aria-selected="false" tabindex="-1">team</button>
           </div>
-            <div class="limits" role="tabpanel" id="limits-free" aria-labelledby="tab-free" tabindex="0" hidden>
-              <p class="cost"><strong>0 EUR</strong> / month <span class="tag">Local CLI has no limits</span></p>
-              <dl>
-                <div><dt>Members</dt><dd><span class="rail" aria-hidden="true"><i class="m1"></i></span><b>1</b></dd></div>
-                <div><dt>Repositories</dt><dd><span class="rail" aria-hidden="true"><i class="w1"></i></span><b>1</b></dd></div>
-                <div><dt>Workspaces</dt><dd><span class="rail" aria-hidden="true"><i class="w1"></i></span><b>1</b></dd></div>
-                <div><dt>API keys</dt><dd><span class="rail" aria-hidden="true"><i class="w0"></i></span><b>0</b></dd></div>
-                <div><dt>Webhooks</dt><dd><span class="rail" aria-hidden="true"><i class="w0"></i></span><b>0</b></dd></div>
-              </dl>
-            </div>
             <div class="limits" role="tabpanel" id="limits-pro" aria-labelledby="tab-pro" tabindex="0">
-              <p class="cost"><strong>10 EUR</strong> / month <span class="tag">1 month free</span></p>
+              <p class="cost"><strong>10 EUR</strong> / month <span class="tag">free during the pilot</span></p>
               <dl>
                 <div><dt>Members</dt><dd><span class="rail" aria-hidden="true"><i class="m10"></i></span><b>10</b></dd></div>
                 <div><dt>Repositories</dt><dd><span class="rail" aria-hidden="true"><i class="w10"></i></span><b>10</b></dd></div>
@@ -455,7 +522,7 @@ contact  your public handle</code></pre>
               </dl>
             </div>
             <div class="limits" role="tabpanel" id="limits-team" aria-labelledby="tab-team" tabindex="0" hidden>
-              <p class="cost"><strong>25 EUR</strong> / month <span class="tag">1 month free</span></p>
+              <p class="cost"><strong>25 EUR</strong> / month <span class="tag">free during the pilot</span></p>
               <dl>
                 <div><dt>Members</dt><dd><span class="rail" aria-hidden="true"><i class="w30"></i></span><b>100</b></dd></div>
                 <div><dt>Repositories</dt><dd><span class="rail" aria-hidden="true"><i class="w30"></i></span><b>30</b></dd></div>
@@ -499,71 +566,21 @@ contact  your public handle</code></pre>
               <g class="z2 d1" transform="translate(0 163)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
               <g class="z2 d1" transform="translate(69.3 163)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
               <g class="z1 d0" transform="translate(34.6 183)"><use href="#o1"/><use class="blue" href="#b1"/><use class="amber" href="#a1"/><use class="hit" href="#h1"/></g>
-              <path class="lid for-free" d="M-2.6 156.5L34.6 135L71.9 156.5L34.6 178zM-2.6 156.5L-2.6 200.5M34.6 178L34.6 222M71.9 156.5L71.9 200.5M-2.6 200.5L34.6 222L71.9 200.5"/>
-              <path class="dim for-free" d="M-13.9 208L20.8 228M83.1 208L48.5 228M-9.5 205.5L-18.2 210.5M25.1 225.5L16.5 230.5M78.8 205.5L87.5 210.5M44.2 225.5L52.8 230.5"/><path class="dim for-pro" d="M-117.8 148L20.8 228M187.1 148L48.5 228M-113.4 145.5L-122.1 150.5M25.1 225.5L16.5 230.5M182.7 145.5L191.4 150.5M44.2 225.5L52.8 230.5"/><path class="dim for-team" d="M-187.1 108L20.8 228M221.7 128L48.5 228M-182.7 105.5L-191.4 110.5M25.1 225.5L16.5 230.5M217.4 125.5L226 130.5M44.2 225.5L52.8 230.5"/><path class="lead" d="M34.6 230V262"/><circle class="lead" cx="34.6" cy="230" r="2.2"/>
+              <path class="dim for-pro" d="M-117.8 148L20.8 228M187.1 148L48.5 228M-113.4 145.5L-122.1 150.5M25.1 225.5L16.5 230.5M182.7 145.5L191.4 150.5M44.2 225.5L52.8 230.5"/><path class="dim for-team" d="M-187.1 108L20.8 228M221.7 128L48.5 228M-182.7 105.5L-191.4 110.5M25.1 225.5L16.5 230.5M217.4 125.5L226 130.5M44.2 225.5L52.8 230.5"/><path class="lead" d="M34.6 230V262"/><circle class="lead" cx="34.6" cy="230" r="2.2"/>
             </svg>
           <figcaption>
-            <p class="for-free"><strong>Free stops at 1 repo on hosted</strong> Hosted queries start with pro.</p>
             <p class="for-pro"><strong>10 repos, 10 members</strong> One block is one hosted repository.</p>
             <p class="for-team"><strong>30 repos, 100 members</strong> One block is one hosted repository.</p>
           </figcaption>
         </figure>
       </div>
-      <ul class="plans">
-        <li class="">
-          <div class="plan"><h3>free</h3></div>
-          <p class="price"><strong>0 EUR</strong> / month</p>
-          <p>One developer, one machine.</p>
-          <a class="button" href="#cli">Install CLI</a>
-          <dl>
-            <div><dt>Members</dt><dd>1</dd></div>
-            <div><dt>Repositories</dt><dd>1</dd></div>
-            <div><dt>Workspaces</dt><dd>1</dd></div>
-            <div><dt>API keys</dt><dd>0</dd></div>
-            <div><dt>Webhooks</dt><dd>0</dd></div>
-            <div><dt>Local CLI and MCP</dt><dd>yes</dd></div>
-            <div><dt>Hosted queries and syncs</dt><dd>no</dd></div>
-          </dl>
-        </li>
-        <li class="featured">
-          <div class="plan"><h3>pro</h3><span class="tag">1 month free</span></div>
-          <p class="price"><strong>10 EUR</strong> / month</p>
-          <p>One shared graph for a team.</p>
-          <a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request%20-%20pro&amp;body=Plan%3A%20pro%20%2810%20EUR%2Fmonth%20after%20the%20free%20month%29%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A" aria-label="Start free month on pro">Start free month</a>
-          <dl>
-            <div><dt>Members</dt><dd>10</dd></div>
-            <div><dt>Repositories</dt><dd>10</dd></div>
-            <div><dt>Workspaces</dt><dd>10</dd></div>
-            <div><dt>API keys</dt><dd>10</dd></div>
-            <div><dt>Webhooks</dt><dd>10</dd></div>
-            <div><dt>Local CLI and MCP</dt><dd>yes</dd></div>
-            <div><dt>Hosted queries and syncs</dt><dd>yes</dd></div>
-          </dl>
-        </li>
-        <li class="">
-          <div class="plan"><h3>team</h3><span class="tag">1 month free</span></div>
-          <p class="price"><strong>25 EUR</strong> / month</p>
-          <p>More people and repositories.</p>
-          <a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request%20-%20team&amp;body=Plan%3A%20team%20%2825%20EUR%2Fmonth%20after%20the%20free%20month%29%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A" aria-label="Start free month on team">Start free month</a>
-          <dl>
-            <div><dt>Members</dt><dd>100</dd></div>
-            <div><dt>Repositories</dt><dd>30</dd></div>
-            <div><dt>Workspaces</dt><dd>30</dd></div>
-            <div><dt>API keys</dt><dd>30</dd></div>
-            <div><dt>Webhooks</dt><dd>30</dd></div>
-            <div><dt>Local CLI and MCP</dt><dd>yes</dd></div>
-            <div><dt>Hosted queries and syncs</dt><dd>yes</dd></div>
-          </dl>
-        </li>
-      </ul>
-      <p class="note">The limits of free apply to the hosted server. The CLI on your machine has none.</p>
 
-      <h3 id="terms" class="terms-title">Early access terms</h3>
+      <h3 id="terms" class="terms-title">Pilot terms</h3>
       <dl class="terms">
-        <div><dt>First month</dt><dd>Free on pro and team.</dd></div>
+        <div><dt>Pilot</dt><dd>Free and private, 5 teams at most.</dd></div>
         <div><dt>Activation</dt><dd>By hand, one organization at a time.</dd></div>
-        <div><dt>Renewal</dt><dd>By hand, every month.</dd></div>
-        <div><dt>Payment</dt><dd>Crypto until March 2027, then card via Polar.</dd></div>
+        <div><dt>Payment</dt><dd>None during the pilot. No card asked.</dd></div>
+        <div><dt>After</dt><dd>10 or 25 EUR a month, by card via Polar once it is open and tested.</dd></div>
       </dl>
     </div>
   </section>
@@ -573,8 +590,8 @@ contact  your public handle</code></pre>
       <div>
         <h2>Local CLI</h2>
         <p class="lead">The CLI and its MCP server run offline. No account, no LLM.</p>
-        <p class="note">The first launch registers rustiphy with Claude Code, Codex CLI and OpenCode, plus Gemini CLI, Antigravity and Cursor when installed. Set <code>RUSTIPHY_NO_AUTO_SETUP=1</code> to opt out.</p>
-        <p class="note">These commands install the current source. Release <code>0.1.1</code> is on crates.io too: <code>cargo install rustiphy</code>. Its crates are <a href="https://crates.io/crates/rustiphy">rustiphy</a>, <a href="https://crates.io/crates/rustiphy-core">rustiphy-core</a>, <a href="https://crates.io/crates/rustiphy-compact">rustiphy-compact</a>, <a href="https://crates.io/crates/rustiphy-llm">rustiphy-llm</a> and <a href="https://crates.io/crates/rustiphy-server">rustiphy-server</a>, with API docs on docs.rs for <a href="https://docs.rs/rustiphy-core/latest/rustiphy_core/">core</a>, <a href="https://docs.rs/rustiphy-compact/latest/rustiphy_compact/">compact</a> and <a href="https://docs.rs/rustiphy-llm/latest/rustiphy_llm/">llm</a>.</p>
+        <p class="note">The first launch registers rustiphy with Claude Code, Codex CLI and OpenCode, plus Gemini CLI, Antigravity and Cursor when installed. It lists each file it changes and keeps one backup. <code>rustiphy disconnect</code> undoes it, <code>RUSTIPHY_NO_AUTO_SETUP=1</code> prevents it.</p>
+        <p class="note">These commands install the current source. Release <code>0.1.1</code> on crates.io, without <code>disconnect</code> yet: <code>cargo install rustiphy</code>. rustiphy began as a native Rust rewrite of graphify. Its crates are <a href="https://crates.io/crates/rustiphy">rustiphy</a>, <a href="https://crates.io/crates/rustiphy-core">rustiphy-core</a>, <a href="https://crates.io/crates/rustiphy-compact">rustiphy-compact</a>, <a href="https://crates.io/crates/rustiphy-llm">rustiphy-llm</a> and <a href="https://crates.io/crates/rustiphy-server">rustiphy-server</a>, with API docs on docs.rs for <a href="https://docs.rs/rustiphy-core/latest/rustiphy_core/">core</a>, <a href="https://docs.rs/rustiphy-compact/latest/rustiphy_compact/">compact</a> and <a href="https://docs.rs/rustiphy-llm/latest/rustiphy_llm/">llm</a>.</p>
       </div>
       <div class="window print scene">
         <div class="titlebar"><span>shell</span><button class="copy" type="button" hidden>Copy</button><span class="spoken" role="status"></span></div>
@@ -592,12 +609,12 @@ contact  your public handle</code></pre>
       <h2>FAQ</h2>
       <div class="questions">
         <details open>
-          <summary>How does the free month work?</summary>
-          <div class="answer"><p>Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of your plan. You pay nothing to start.</p></div>
+          <summary>How does the pilot work?</summary>
+          <div class="answer"><p>The hosted server is in a free private pilot, for 5 teams at most. Write to us: we create your organization by hand, with the limits of pro or team. No payment and no card during the pilot.</p></div>
         </details>
         <details>
-          <summary>How do I pay after the free month?</summary>
-          <div class="answer"><p>We renew each month with you by hand: crypto until March 2027, then card via Polar. If you stop, hosted queries and syncs stop too.</p></div>
+          <summary>What happens after the pilot?</summary>
+          <div class="answer"><p>Hosting will cost 10 EUR (pro) or 25 EUR (team) a month for the whole organization. Card payment, through Polar, opens only once we have tested it for real. You choose to continue, or you move to the same MIT server on your own machine.</p></div>
         </details>
         <details>
           <summary>Can I host it myself?</summary>
@@ -608,13 +625,17 @@ contact  your public handle</code></pre>
           <div class="answer"><p>The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private.</p></div>
         </details>
         <details>
+          <summary>Where does my code go?</summary>
+          <div class="answer"><p>With the CLI, nowhere: it works offline. With the hosted server, a clone and its index stay on our server, and its operator can technically read them. <a href="security.html">The security page</a> lists what is protected and what is not.</p></div>
+        </details>
+        <details>
           <summary>Is rustiphy related to rustify?</summary>
           <div class="answer"><p>No. rustiphy, spelled with ph, is an open source MCP code graph for AI coding agents covering rustiphy-core and rustiphy-compact on crates.io and docs.rs. It is unrelated to the rustify HTTP crate, Rustify learning sites, or Rust game servers.</p></div>
         </details>
       </div>
       <div id="access" class="access">
-        <a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request access</a>
-        <p class="note">Requests use GitHub Issues, so you need a GitHub account. Issues are public: never post secrets, tokens, private repository names or payment proofs.</p>
+        <a class="button primary" href="mailto:contact@rustiphy.xyz?subject=rustiphy%20pilot">Join the pilot</a>
+        <p class="note">Or write to contact@rustiphy.xyz. Never send a token by email: we set it up with you.</p>
       </div>
     </div>
   </section>
@@ -628,11 +649,11 @@ contact  your public handle</code></pre>
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3 10 10 3 17M10 10h8"/><path class="node" d="M6 6h8v8H6z"/></svg>
           rustiphy
         </a>
-        <p>Shared code graph for agents and teams. MIT local CLI, hosted MCP server.</p>
+        <p>Multi-repo code graph for coding agents. MIT CLI and server.</p>
         <a class="source" href="https://github.com/truekiwwy/rustiphy"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>truekiwwy/rustiphy <span class="stars"></span></a>
       </div>
       <ul class="stamp">
-        <li>Early access</li>
+        <li>Private pilot</li>
         <li>Manual org activation</li>
         <li>No third party cookies</li>
       </ul>
@@ -648,14 +669,15 @@ contact  your public handle</code></pre>
       <nav aria-label="Developers">
         <h2>Developers</h2>
         <a href="https://github.com/truekiwwy/rustiphy">GitHub</a>
-        <a href="https://github.com/truekiwwy/rustiphy/issues">GitHub Issues</a>
+        <a href="https://github.com/truekiwwy/rustiphy/issues">Report a bug</a>
         <a href="https://github.com/truekiwwy/rustiphy#readme">README</a>
         <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Benchmark method</a>
       </nav>
       <nav aria-label="Trust">
         <h2>Trust</h2>
         <a href="https://github.com/truekiwwy/rustiphy/blob/main/LICENSE">MIT license</a>
-        <a href="#terms">Early access terms</a>
+        <a href="security.html">Security</a>
+        <a href="#terms">Pilot terms</a>
         <span>No trackers</span>
       </nav>
     </div>

@@ -56,7 +56,7 @@ const onPress = (el, run) => {
   blocks.addEventListener('pointerover', (e) => {
     const n = 30 - cells.indexOf(e.target.closest('g[class]'));
     if (e.pointerType === 'touch') return;
-    tell(n < 31 && ` Block ${n} / 30: ${n > 10 ? 'team only' : `included in ${n > 1 ? '' : 'free, '}pro and team`}`);
+    tell(n < 31 && ` Block ${n} / 30: ${n > 10 ? 'team only' : 'included in pro and team'}`);
   });
   blocks.addEventListener('pointerleave', () => tell());
 
