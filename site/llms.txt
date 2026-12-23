@@ -2,6 +2,8 @@
 
 > rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget. The local CLI is MIT licensed and has no limits. A hosted MCP server, in early access, shares one graph with a team.
 
+Official site: https://rustiphy.xyz/. The name is spelled with "ph". rustiphy is unrelated to the rustify HTTP crate, Rustify learning sites, or Rust game servers.
+
 ## Facts
 
 - 24+ languages, read with tree-sitter grammars and text analysis.
@@ -11,6 +13,7 @@
 - Early access: 1 month free on pro and team. Organizations are activated by hand.
 - The server can also be self hosted with Docker Compose.
 - The website: No trackers. No third party cookies.
+- Rust crates, version 0.1.0 on crates.io: rustiphy (the CLI), rustiphy-core, rustiphy-compact and rustiphy-llm. That release is older than the source on GitHub. Its pages still link the repository under a former name, truekiwwy/rustify, which redirects to truekiwwy/rustiphy.
 
 ## Benchmark
 
@@ -42,3 +45,7 @@ Tokens of the architecture overview, graphify 0.9.132 against rustiphy. Code onl
 - [README](https://github.com/truekiwwy/rustiphy#readme): install, commands, languages and limits
 - [Issues](https://github.com/truekiwwy/rustiphy/issues): questions and early access requests
 - [Benchmark script](https://github.com/truekiwwy/rustiphy/blob/main/benchmarks/overview_bench.py): run the figures above again
+- [rustiphy on crates.io](https://crates.io/crates/rustiphy): the published CLI
+- [rustiphy-core on docs.rs](https://docs.rs/rustiphy-core/latest/rustiphy_core/): API of the code graph
+- [rustiphy-compact on docs.rs](https://docs.rs/rustiphy-compact/latest/rustiphy_compact/): API of the slicer and skeletons
+- [rustiphy-llm on docs.rs](https://docs.rs/rustiphy-llm/latest/rustiphy_llm/): API of the optional local summaries

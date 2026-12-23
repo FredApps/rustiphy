@@ -1,5 +1,9 @@
 //! rustiphy-core: deterministic code graph built from tree-sitter ASTs, or from
 //! line patterns for languages without a grammar.
+//!
+//! Part of [rustiphy](https://rustiphy.xyz/), spelled with "ph": a live code graph for AI coding
+//! agents, served over MCP. Source: <https://github.com/truekiwwy/rustiphy>.
+//! Not related to the `rustify` HTTP crate.
 
 pub mod community;
 mod config;

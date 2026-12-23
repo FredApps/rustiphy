@@ -177,7 +177,7 @@ Square drawing language: 3px corners on fields and buttons, square corners on th
 - **Isometric system:** one 30 degree projection for every drawing. Three faces, one light: top light, left middle, right dark, with a thin bright edge. No perspective inside a drawing.
 - **Meaning first:** a drawing carries a real quantity. Thickness is tokens, one block is one hosted repository. When a part is not to scale, the text says so.
 - **Shadows and halos:** allowed when they place a part in space: the side of a slab, a ground shadow, a soft amber light behind the part an agent receives. Never behind text, never as decoration alone.
-- **Scroll scenes:** parts start tilted or apart and lock flat (`transform: none`) before they are read. Only `transform` and `opacity` move. Pricing cards and the FAQ never move.
+- **Scroll scenes:** parts start tilted or apart and lock flat (`transform: none`) before they are read. Only `transform` and `opacity` move. Pricing cards never move. The FAQ does not follow the scroll: an answer opens and closes in 300ms, and at once with `prefers-reduced-motion: reduce`.
 - **Dimension lines:** 1px, with ticks or arrowheads, tied to a figure printed next to the drawing.
 - **Amber:** what an agent receives, what a plan adds, the lit path between steps, the current tab.
 - **Reduced motion:** the final state, at once, with nothing running.

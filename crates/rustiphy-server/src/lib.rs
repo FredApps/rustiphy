@@ -1,6 +1,10 @@
 //! rustiphy-server: `rustiphy serve`, the MCP tools over authenticated HTTP for
 //! several organizations, with repositories synced on push. The local CLI and
 //! its stdio server use [`tools`] only and need nothing else from here.
+//!
+//! Part of [rustiphy](https://rustiphy.xyz/), spelled with "ph": a live code graph for AI coding
+//! agents, served over MCP. Source: <https://github.com/truekiwwy/rustiphy>.
+//! Not related to the `rustify` HTTP crate.
 
 mod admin;
 mod billing;

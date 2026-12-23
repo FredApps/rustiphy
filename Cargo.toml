@@ -6,6 +6,7 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+homepage = "https://rustiphy.xyz/"
 repository = "https://github.com/truekiwwy/rustiphy"
 readme = "README.md"
 rust-version = "1.85"

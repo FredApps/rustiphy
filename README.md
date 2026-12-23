@@ -16,6 +16,8 @@
 
 rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget. It is for developers and teams who work with coding agents: the local CLI is MIT licensed and has no limits, and a hosted MCP server shares one graph with a whole team.
 
+Official site: <https://rustiphy.xyz/>. The name is spelled with "ph": rustiphy is unrelated to the `rustify` HTTP crate, Rustify learning sites, or Rust game servers.
+
 [Live site](https://rustiphy.xyz/) | [Benchmark](#why-rustiphy-benchmarks) | [Pricing](https://rustiphy.xyz/#pricing) | [Issues](https://github.com/truekiwwy/rustiphy/issues)
 
 <picture>
@@ -158,6 +160,9 @@ Yes. The code is under the MIT license and the server runs with Docker Compose b
 
 **How do repositories sync?**  
 The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private.
+
+**Is rustiphy related to rustify?**  
+No. rustiphy, spelled with ph, is an open source MCP code graph for AI coding agents covering rustiphy-core and rustiphy-compact on crates.io and docs.rs. It is unrelated to the rustify HTTP crate, Rustify learning sites, or Rust game servers.
 
 **Does rustiphy need an LLM?**  
 No. The graph, the queries and the token counts work without one. `rustiphy enrich` can add summaries with a local LLM if you want them.

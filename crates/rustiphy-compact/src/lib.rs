@@ -1,4 +1,8 @@
 //! rustiphy-compact: the smallest context an LLM needs, measured in real tokens.
+//!
+//! Part of [rustiphy](https://rustiphy.xyz/), spelled with "ph": a live code graph for AI coding
+//! agents, served over MCP. Source: <https://github.com/truekiwwy/rustiphy>.
+//! Not related to the `rustify` HTTP crate.
 
 pub mod dsl;
 pub mod error;

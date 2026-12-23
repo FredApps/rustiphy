@@ -64,7 +64,15 @@
    "operatingSystem": "Windows, Linux",
    "license": "https://github.com/truekiwwy/rustiphy/blob/main/LICENSE",
    "sameAs": [
-    "https://github.com/truekiwwy/rustiphy"
+    "https://github.com/truekiwwy/rustiphy",
+    "https://crates.io/crates/rustiphy",
+    "https://crates.io/crates/rustiphy-core",
+    "https://crates.io/crates/rustiphy-compact",
+    "https://crates.io/crates/rustiphy-llm",
+    "https://docs.rs/crate/rustiphy/latest",
+    "https://docs.rs/rustiphy-core/latest/rustiphy_core/",
+    "https://docs.rs/rustiphy-compact/latest/rustiphy_compact/",
+    "https://docs.rs/rustiphy-llm/latest/rustiphy_llm/"
    ],
    "image": "https://rustiphy.xyz/og-image.png",
    "publisher": {
@@ -95,7 +103,23 @@
      "priceCurrency": "EUR",
      "url": "https://rustiphy.xyz/#pricing"
     }
-   ]
+   ],
+   "disambiguatingDescription": "rustiphy, spelled with ph. Unrelated to the rustify HTTP crate, Rustify learning sites, or Rust game servers."
+  },
+  {
+   "@type": "SoftwareSourceCode",
+   "@id": "https://rustiphy.xyz/#source",
+   "name": "rustiphy",
+   "url": "https://rustiphy.xyz/",
+   "codeRepository": "https://github.com/truekiwwy/rustiphy",
+   "programmingLanguage": "Rust",
+   "license": "https://github.com/truekiwwy/rustiphy/blob/main/LICENSE",
+   "targetProduct": {
+    "@id": "https://rustiphy.xyz/#software"
+   },
+   "author": {
+    "@id": "https://rustiphy.xyz/#organization"
+   }
   },
   {
    "@type": "FAQPage",
@@ -131,6 +155,14 @@
      "acceptedAnswer": {
       "@type": "Answer",
       "text": "The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is rustiphy related to rustify?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. rustiphy, spelled with ph, is an open source MCP code graph for AI coding agents covering rustiphy-core and rustiphy-compact on crates.io and docs.rs. It is unrelated to the rustify HTTP crate, Rustify learning sites, or Rust game servers."
      }
     }
    ]
@@ -541,7 +573,7 @@ contact  your public handle</code></pre>
         <h2>Local CLI</h2>
         <p class="lead">The CLI and its MCP server run offline. No account, no LLM.</p>
         <p class="note">The first launch registers rustiphy with Claude Code, Codex CLI and OpenCode, plus Gemini CLI, Antigravity and Cursor when installed. Set <code>RUSTIPHY_NO_AUTO_SETUP=1</code> to opt out.</p>
-        <p class="note">These commands install the current source. Release <code>0.1.0</code> on crates.io is older: Rust, Python, JavaScript and TypeScript only, no workspaces, no server.</p>
+        <p class="note">These commands install the current source. Release <code>0.1.0</code> on crates.io is older: Rust, Python, JavaScript and TypeScript only, no workspaces, no server. Its crates are <a href="https://crates.io/crates/rustiphy">rustiphy</a>, <a href="https://crates.io/crates/rustiphy-core">rustiphy-core</a>, <a href="https://crates.io/crates/rustiphy-compact">rustiphy-compact</a> and <a href="https://crates.io/crates/rustiphy-llm">rustiphy-llm</a>, with API docs on docs.rs for <a href="https://docs.rs/rustiphy-core/latest/rustiphy_core/">core</a>, <a href="https://docs.rs/rustiphy-compact/latest/rustiphy_compact/">compact</a> and <a href="https://docs.rs/rustiphy-llm/latest/rustiphy_llm/">llm</a>.</p>
       </div>
       <div class="window print scene">
         <div class="titlebar"><span>shell</span><button class="copy" type="button" hidden>Copy</button><span class="spoken" role="status"></span></div>
@@ -573,6 +605,10 @@ contact  your public handle</code></pre>
         <details>
           <summary>How do repositories sync?</summary>
           <div class="answer"><p>The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private.</p></div>
+        </details>
+        <details>
+          <summary>Is rustiphy related to rustify?</summary>
+          <div class="answer"><p>No. rustiphy, spelled with ph, is an open source MCP code graph for AI coding agents covering rustiphy-core and rustiphy-compact on crates.io and docs.rs. It is unrelated to the rustify HTTP crate, Rustify learning sites, or Rust game servers.</p></div>
         </details>
       </div>
       <div id="access" class="access">
