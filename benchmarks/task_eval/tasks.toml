@@ -1,0 +1,159 @@
+# Ten questions with answers read by hand in the sources, written before either arm ran.
+# `expect` holds what a right answer names: a function as `path:first-last`, or a whole file as `path`.
+# Paths start with the repository. `rg` is the one search a careful agent would type first, in the folders `rg_in`.
+# `ignore` is the definition itself, which the question already names.
+
+[repos]
+"mistral.rs" = { url = "https://github.com/EricLBuehler/mistral.rs", commit = "3de766de0d2742f8362eef532d76f2be354bf9aa" }
+ripgrep = { url = "https://github.com/BurntSushi/ripgrep", commit = "496a9db8afade4e21334133af92fabff15f7cf4e" }
+mini-redis = { url = "https://github.com/tokio-rs/mini-redis", commit = "3d93b42bc363220f85af4fc9e1bebd35b588a4a3" }
+bytes = { url = "https://github.com/tokio-rs/bytes", commit = "67edc2b999d669eb4f471aff576e213dbcb58871" }
+flask = { url = "https://github.com/pallets/flask", commit = "49943b5a94413a530761350f04e896f76e8d620e" }
+click = { url = "https://github.com/pallets/click", commit = "656c391b60c93f2cb052967f7e9c66a8d678900d" }
+express = { url = "https://github.com/expressjs/express", commit = "43fca52d28a422c8be48fd489cbd4f2d6152bab6" }
+router = { url = "https://github.com/pillarjs/router", commit = "d4f4d863778a4db895b71c55aa8c26d45f61cf03" }
+
+# One repository
+
+[[task]]
+id = "definition"
+repos = ["mistral.rs"]
+question = "Where is the function sample_sequence defined?"
+search = "sample_sequence"
+rg = ['fn sample_sequence\b', "-t", "rust"]
+expect = ["mistral.rs/mistralrs-core/src/pipeline/sampling.rs:1450-1452"]
+
+[[task]]
+id = "callers-unique-name"
+repos = ["ripgrep"]
+question = "Which functions call search_parallel?"
+callers_of = "search_parallel"
+rg = ['\bsearch_parallel\(', "-t", "rust"]
+ignore = "ripgrep/crates/core/main.rs:164-164"
+expect = ["ripgrep/crates/core/main.rs:77-101"]
+
+[[task]]
+id = "callers-across-crate"
+repos = ["mistral.rs"]
+question = "Which functions call finish_or_add_toks_to_seq?"
+callers_of = "finish_or_add_toks_to_seq"
+rg = ['\bfinish_or_add_toks_to_seq\(', "-t", "rust"]
+ignore = "mistral.rs/mistralrs-core/src/pipeline/sampling.rs:189-189"
+expect = [
+    "mistral.rs/mistralrs-core/src/pipeline/sampling.rs:748-780",
+    "mistral.rs/mistralrs-core/src/pipeline/sampling.rs:845-898",
+    "mistral.rs/mistralrs-core/src/pipeline/sampling.rs:1231-1255",
+    "mistral.rs/mistralrs-core/src/pipeline/causal.rs:1865-1930",
+    "mistral.rs/mistralrs-core/src/speculative/verifier.rs:937-1004",
+    "mistral.rs/mistralrs-core/src/speculative/driver.rs:298-359",
+]
+
+# A method called on variables without a type annotation: text search should win.
+[[task]]
+id = "callers-untyped-receiver"
+repos = ["flask"]
+question = "Which functions, tests included, call AppContext.push?"
+callers_of = "AppContext.push"
+rg = ['\.push\(', "-t", "py"]
+expect = [
+    "flask/src/flask/ctx.py:506-508",
+    "flask/src/flask/app.py:1627-1677",
+    "flask/tests/test_reqctx.py:15-27",
+    "flask/tests/test_reqctx.py:122-131",
+    "flask/tests/test_reqctx.py:134-144",
+]
+
+[[task]]
+id = "impact-method-signature"
+repos = ["mini-redis"]
+question = "Connection::write_frame gets a new parameter. Which functions must change?"
+callers_of = "Connection::write_frame"
+rg = ['\.write_frame\(', "-t", "rust"]
+expect = [
+    "mini-redis/src/clients/client.rs:113-123",
+    "mini-redis/src/clients/client.rs:145-165",
+    "mini-redis/src/clients/client.rs:255-271",
+    "mini-redis/src/clients/client.rs:295-309",
+    "mini-redis/src/clients/client.rs:333-369",
+    "mini-redis/src/clients/client.rs:460-507",
+    "mini-redis/src/cmd/get.rs:64-81",
+    "mini-redis/src/cmd/ping.rs:55-67",
+    "mini-redis/src/cmd/publish.rs:67-87",
+    "mini-redis/src/cmd/set.rs:128-138",
+    "mini-redis/src/cmd/unknown.rs:29-36",
+    "mini-redis/src/cmd/subscribe.rs:100-154",
+    "mini-redis/src/cmd/subscribe.rs:170-198",
+    "mini-redis/src/cmd/subscribe.rs:205-246",
+]
+
+# Several repositories
+
+[[task]]
+id = "package-python"
+repos = ["flask", "click"]
+question = "click.secho changes its signature. Which functions of flask call it?"
+callers_of = "click:src/click/termui.py::secho"
+rg = ['\bsecho\(', "-t", "py"]
+rg_in = ["flask"]
+expect = [
+    "flask/src/flask/app.py:641-765",
+    "flask/src/flask/cli.py:609-634",
+    "flask/src/flask/cli.py:636-655",
+    "flask/src/flask/cli.py:698-763",
+]
+
+[[task]]
+id = "package-commonjs"
+repos = ["express", "router"]
+question = "The package router changes its main export. Which files of express import it?"
+callers_of = "router:index.js"
+rg = ['''require\(['"]router['"]\)''', "-t", "js"]
+rg_in = ["express"]
+expect = ["express/lib/application.js", "express/lib/express.js"]
+
+[[task]]
+id = "package-rust"
+repos = ["mini-redis", "bytes"]
+question = "Which files of mini-redis use the type Bytes of the crate bytes?"
+callers_of = "bytes:src/bytes.rs::Bytes"
+rg = ['\bBytes\b', "-t", "rust"]
+rg_in = ["mini-redis"]
+expect = [
+    "mini-redis/src/bin/cli.rs",
+    "mini-redis/src/clients/blocking_client.rs",
+    "mini-redis/src/clients/buffered_client.rs",
+    "mini-redis/src/clients/client.rs",
+    "mini-redis/src/cmd/get.rs",
+    "mini-redis/src/cmd/ping.rs",
+    "mini-redis/src/cmd/publish.rs",
+    "mini-redis/src/cmd/set.rs",
+    "mini-redis/src/cmd/subscribe.rs",
+    "mini-redis/src/db.rs",
+    "mini-redis/src/frame.rs",
+    "mini-redis/src/parse.rs",
+]
+
+# The next two use benchmarks/workspace-demo, a fixture written by the authors of rustiphy
+# to test these very links: read them as a demonstration, not as an independent result.
+
+[[task]]
+id = "contract-operation"
+repos = ["demo"]
+question = "The OpenAPI operation GET /users/{id} changes. Which code serves it or calls it?"
+callers_of = "contracts:openapi/users.yaml::GET /users/{id}"
+rg = ['/users/']
+rg_in = ["api", "billing", "web"]
+expect = [
+    "api/src/users.rs:10-22",
+    "billing/billing/users.py:15-16",
+    "web/src/api/users.ts:3-7",
+]
+
+[[task]]
+id = "http-prefix"
+repos = ["demo"]
+question = "The route GET /billing/invoices/{invoice_id} of billing changes. Which code calls it?"
+callers_of = "billing:billing/invoices.py::GET /billing/invoices/{invoice_id}"
+rg = ['/invoices']
+rg_in = ["api", "web"]
+expect = ["web/src/api/invoices.ts:3-6"]
