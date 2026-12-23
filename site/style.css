@@ -197,6 +197,8 @@ figure { position: relative; margin-top: 22px; }
 .probe p { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; max-width: none; font: 11px/1.2 var(--mono); }
 .probe b { font-size: 13px; font-weight: 650; color: var(--amber-text); }
 .probe span { color: var(--muted); }
+/* The query itself cuts this signature. */
+.drawing:has([data-cut][aria-pressed="true"]) .probe span::after { content: " \b7  truncated by query output"; }
 .probe p code { flex: 1 0 100%; font: inherit; overflow-wrap: anywhere; }
 .probe :empty { display: none; }
 .probe button { min-height: 44px; padding-inline: 12px; border: 1px solid var(--edge); border-radius: var(--radius); background: none; color: var(--ink); font: 600 13px/1 var(--sans); cursor: pointer; }
@@ -277,10 +279,10 @@ figcaption { margin-top: 14px; font-size: 14px; color: var(--muted); }
 .scale li:is(:hover, :focus-visible) .rail { box-shadow: 0 0 0 1px var(--edge); }
 .scale li:is(:hover, :focus-visible) .other { background: #c9def4; }
 .scale li:is(:hover, :focus-visible) .ours { background: #ffd978; }
-.kalyz .other { width: 8.098%; }
+.kalyz .other { width: 8.014%; }
 .kalyz .ours { width: 1.332%; }
-.surgeon .other { width: 40.208%; }
-.surgeon .ours { width: 1.372%; }
+.surgeon .other { width: 40.050%; }
+.surgeon .ours { width: 1.294%; }
 .mistral .other { width: 100%; }
 .mistral .ours { width: 1.349%; }
 .ratio { text-align: right; }
@@ -440,7 +442,7 @@ footer .name { color: var(--ink); }
 footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--ink); }
 .sheet nav { display: grid; justify-items: start; }
 .sheet nav h2 { margin-bottom: 4px; }
-.sheet nav :is(a, span) { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
+.sheet nav :is(a, span) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; text-decoration: none; white-space: nowrap; }
 .sheet nav a:hover { color: var(--ink); text-decoration: underline; }
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 40px; padding-block: 20px; border-block: 1px solid var(--seam); }
 .ask ul { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -459,6 +461,9 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   .wordmark { --lit: 62%; --shaded: 28%; }
 }
 
+@media (max-width: 350px), (min-width: 721px) and (max-width: 1080px) {
+  .drawing:has([data-cut][aria-pressed="true"]) .probe span::after { content: " \b7  truncated"; }
+}
 @media (max-width: 1080px) {
   .compare { grid-template-columns: minmax(0, 1fr); }
 }

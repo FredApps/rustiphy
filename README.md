@@ -1,35 +1,100 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+    <img src="docs/assets/banner-light.svg" width="1200" alt="rustiphy. One live code graph. Every repo, every agent.">
+  </picture>
+</p>
+<p align="center">
+  <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="28" alt="License: MIT"></a>
+  <a href="#languages"><img src="docs/assets/badge-languages.svg" height="28" alt="Languages: 24+"></a>
+  <img src="docs/assets/badge-no-llm.svg" height="28" alt="No LLM needed">
+  <a href="#agent-setup"><img src="docs/assets/badge-mcp.svg" height="28" alt="MCP server"></a>
+  <a href="https://rustiphy.xyz/"><img src="docs/assets/badge-website.svg" height="28" alt="Website: rustiphy.xyz"></a>
+</p>
+
 # rustiphy
 
-Token-efficient code graph for AI agents. `rustiphy` indexes a repository with tree-sitter, keeps the graph current as files change, and serves it over MCP so an agent can read the architecture, find callers, and pull a compact slice of code instead of opening whole files.
+rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget. It is for developers and teams who work with coding agents: the local CLI is MIT licensed and has no limits, and a hosted MCP server shares one graph with a whole team.
 
-Works on any programming language: dedicated extractors for **Rust**, **Python**, **JavaScript**, **TypeScript** and **TSX**, tree-sitter grammars for about 20 more, and conservative text analysis for the rest. See [Languages](#languages).
+[Live site](https://rustiphy.xyz/) | [Benchmark](#why-rustiphy-benchmarks) | [Pricing](https://rustiphy.xyz/#pricing) | [Issues](https://github.com/truekiwwy/rustiphy/issues)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/slice-dark.svg">
+  <img src="docs/assets/slice-light.svg" width="1200" alt="The enqueue function with its 4 callers and 6 callees, in 504 of 900 tokens. Below, the architecture overview against graphify 0.9.132: 6.02x fewer tokens on kalyz-portal, 30.95x on LLM-Surgeon, 74.14x on mistral.rs.">
+</picture>
 
 ## Why rustiphy? (Benchmarks)
 
-`rustiphy` built from `main` against `graphify` 0.9.132 on the same Windows machine (graphify single runs, rustiphy medians of 5), code only, no LLM calls. Tokens are counted with `o200k`; each cell reads graphify / rustiphy.
+**Constant context.** An agent that opens whole files reads more as the repository grows. The architecture overview of rustiphy stays under its budget of 900 tokens, whatever the size.
 
-| Metric | kalyz-portal (158 files) | LLM-Surgeon (508 files) | mistral.rs (1,647 files) |
+| Repository | Files | graphify 0.9.132 | rustiphy | Fewer tokens | Full build, graphify / rustiphy |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| kalyz-portal | 158 | 5,252 | **873** | **6.02x** | 4.1 s / **0.12 s** |
+| LLM-Surgeon | 411 | 26,247 | **848** | **30.95x** | 19.2 s / **0.58 s** |
+| mistral.rs | 1,647 | 65,536 | **884** | **74.14x** | 107.2 s / **1.70 s** |
+
+Run it again, with `uv` and `rustiphy` installed:
+
+```sh
+uv run benchmarks/overview_bench.py
+```
+
+- **Method.** Tokens of `GRAPH_REPORT.md` from graphify against `get_architecture_map` from rustiphy at its default budget. Code only, no LLM, exact `o200k` counts, LF line ends, fixed commits, one Windows machine. Builds start from an empty index: one run of graphify, median of 5 for rustiphy. Only mistral.rs is a public repository; the script also accepts the path of any local Git clone.
+- **One symbol is a smaller gap.** On single symbol queries the gain is 1.4x to 2x, not 74x: 1,722 / 876 tokens on kalyz-portal, 1,146 / 762 on LLM-Surgeon, 1,221 / 889 on mistral.rs, averaged over the same 5 symbols per repository. graphify returned no node for 2 of the 5 on LLM-Surgeon and on mistral.rs, which lowers its average there.
+- **1,699 or 1,647 files.** On mistral.rs, graphify counts 1,699 code files and rustiphy indexes 1,647. They share 1,638. graphify adds 61: 58 JSON, TOML and YAML files, 2 minified bundles and 1 `.d.ts`. rustiphy adds 9: 4 Dockerfiles, 1 Makefile, 3 HTML pages and 1 `.pyi`.
+- **Earlier figures.** Our first local run showed 29.31x on LLM-Surgeon, on a copy of 508 files that also held uncommitted ones, and 6.08x on kalyz-portal, a 1% gap we have not explained. The table above uses commits anyone with the repository can check out.
+
+<details>
+<summary>Other measurements of that first local run</summary>
+
+Each cell reads graphify / rustiphy. LLM-Surgeon had 508 files.
+
+| Metric | kalyz-portal | LLM-Surgeon | mistral.rs |
 | :--- | :--- | :--- | :--- |
-| Full index build | 6.0 s / **0.13 s** | 18.5 s / **0.73 s** | 156 s / **2.06 s** |
-| Re-run without changes | 2.4 s / **0.05 s** | 2.8 s / **0.09 s** | 5.2 s / **0.14 s** |
-| Incremental refresh (1 file / 10 files) | n/a / **0.10 / 0.13 s** | n/a / **0.08 / 0.22 s** | n/a / **0.71 / 0.76 s** |
+| Build again without changes | 2.4 s / **0.05 s** | 2.8 s / **0.09 s** | 5.2 s / **0.14 s** |
+| Refresh after editing 1 file / 10 files, rustiphy only | 0.10 / 0.13 s | 0.08 / 0.22 s | 0.71 / 0.76 s |
 | Index size on disk | 3.5 MB / **0.7 MB** | 38.9 MB / **6.2 MB** | 165 MB / **23.3 MB** |
-| Architecture overview, tokens | 5,307 / **873** | 26,351 / **899** | 65,536 / **884** |
-| Symbol query, average tokens | 1,722 / **876** | 1,146 / **762** | 1,221 / **889** |
 
-The overview compares `GRAPH_REPORT.md` with `get_architecture_map` at its default 900-token budget. The query row averages the same 5 symbols per repository with default settings; `graphify` returned no node for 2 of the 5 on LLM-Surgeon and on mistral.rs, which lowers its average there. Incremental refresh times are wall-clock medians of 5 runs for editing one file or ten files and running `rustiphy build`. The graphify figures and the symbol query row come from the previous rustiphy version, which indexed the five dedicated languages only; the other rustiphy figures cover every language and were measured on copies of the repositories. On the same day and machine, the previous version took 0.13, 0.73 and 1.83 s for the full build.
+The graphify figures and the symbol queries were measured with the previous rustiphy version, which indexed the five dedicated languages only.
 
-## Install
+</details>
 
-### From GitHub (recommended)
+## Quick start
+
+### Install
 
 ```sh
 cargo install --git https://github.com/truekiwwy/rustiphy rustiphy
 ```
 
-Installs the current `main`, which this README describes.
+Then, in any repository:
 
-### From crates.io (older release)
+```sh
+cd path/to/repository
+rustiphy build
+rustiphy view
+```
+
+Ask for one symbol, with its callers and callees:
+
+```sh
+rustiphy query enqueue --depth 1 --budget 900
+```
+
+The first launch registers the MCP server with the coding agents found on your machine. Set `RUSTIPHY_NO_AUTO_SETUP=1` to opt out, and see [Agent setup](#agent-setup).
+
+<details>
+<summary>Other ways to install</summary>
+
+From a clone:
+
+```sh
+git clone https://github.com/truekiwwy/rustiphy.git
+cd rustiphy
+cargo install --path crates/rustiphy-cli
+```
+
+From crates.io, an older release:
 
 ```sh
 cargo install rustiphy
@@ -37,18 +102,71 @@ cargo install rustiphy
 
 Release 0.1.0 is older than `main`: it reads Rust, Python, JavaScript and TypeScript only, and has no `serve`, `workspace` or `languages` command and no `get_symbol_source` tool.
 
-### From local source
+The binary goes to `~/.cargo/bin`.
 
-```sh
-git clone https://github.com/truekiwwy/rustiphy.git
-cd rustiphy
-cargo install --path crates/rustiphy-cli
+</details>
 
-```
+## How it works
 
-Installing provides the `rustiphy` binary in `~/.cargo/bin`.
+1. **Parse.** tree-sitter grammars and text analysis turn the code into a typed graph of symbols, calls and imports. No LLM is involved.
+2. **Keep it live.** A file watcher refreshes the local graph as files change. On the hosted server, each push updates it.
+3. **Answer within a budget.** Agents ask over MCP for a map, a symbol or a slice, and get an answer cut to a token budget, 900 by default.
 
-## Agent setup
+## Local CLI and hosted MCP
+
+The CLI and its MCP server run offline on your machine, without an account. The hosted server is in early access and shares one graph with a team.
+
+| | Local CLI | Hosted free | Hosted pro | Hosted team |
+| :--- | :--- | :--- | :--- | :--- |
+| Price | 0 EUR, MIT license | 0 EUR/month | 10 EUR/month | 25 EUR/month |
+| Repositories | No limit | 1 | 10 | 30 |
+| Members | No account | 1 | 10 | 100 |
+| Hosted queries and syncs | No, runs on your machine | No | Yes | Yes |
+| Early access | | | 1 month free | 1 month free |
+
+You can also run the server yourself: see [Server](#server).
+
+## Comparison, and where others are better
+
+Facts checked in December 2026.
+
+| | rustiphy | graphify | Whole files |
+| :--- | :--- | :--- | :--- |
+| Code graph | Calls and imports, 24+ languages | Calls and imports, about 40 languages | None, plain text |
+| LLM | Never needed | Not for code. Docs and media use one | Nothing to build |
+| Token budget | Maps and slices, 900 by default | CLI queries, 2,000 by default | Grows with the files |
+| Shared MCP server | Hosted from 10 EUR, or on your server | Hosted, free for 3 repositories | None |
+| License | MIT | Apache 2.0 | None needed |
+
+Choose another tool when you need what it does better:
+
+- **Docs, PDFs, images and video:** [graphify](https://github.com/Graphify-Labs/graphify) maps them too, parses more languages and hosts 3 repositories for free.
+- **Editing and renaming symbols:** [Serena](https://github.com/oraios/serena) works through language servers. rustiphy only reads.
+- **Pull request review:** [Greptile](https://www.greptile.com/docs/introduction) and CodeRabbit do it. rustiphy does not.
+- **Search by meaning, at a large scale:** [Sourcegraph](https://sourcegraph.com/docs/api/mcp) also searches past commits and diffs, and a vector database suits questions without a symbol name. rustiphy matches names in the current code.
+
+## FAQ
+
+**How does the free month work?**  
+Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of your plan. You pay nothing to start.
+
+**How do I pay after the free month?**  
+We renew each month with you by hand: crypto until March 2027, then card via Polar. If you stop, hosted queries and syncs stop too.
+
+**Can I host it myself?**  
+Yes. The code is under the MIT license and the server runs with Docker Compose behind your reverse proxy. A private server can turn off every plan limit.
+
+**How do repositories sync?**  
+The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private.
+
+**Does rustiphy need an LLM?**  
+No. The graph, the queries and the token counts work without one. `rustiphy enrich` can add summaries with a local LLM if you want them.
+
+## Reference
+
+Everything below describes the current `main`.
+
+### Agent setup
 
 On first launch of a new version, `rustiphy` automatically registers its MCP server and global skill with every AI coding agent found in your home directory (preserving existing configs):
 
@@ -72,7 +190,7 @@ rustiphy setup
 
 Set `RUSTIPHY_NO_AUTO_SETUP=1` to disable automatic setup.
 
-### Minimal Claude Code config
+#### Minimal Claude Code config
 
 If you disable auto setup, register the MCP server by hand. Run this inside the repository:
 
@@ -105,16 +223,16 @@ The MCP server exposes `get_architecture_map`, `search_symbols`, `get_context_sl
 - Limits per call: `depth` 6, `limit` 100, `max_lines` 1000, `token_budget` 100 to 8000.
   Unknown parameters are refused.
 
-## Languages
+### Languages
 
 Every file goes through the most precise engine available, and symbols never link across unrelated languages.
 
 | Engine | Languages | What you get |
 | --- | --- | --- |
-| Dedicated extractors | Rust, Python, JavaScript, TypeScript, TSX | Definitions, imports, calls, aliases, re-exports, constants, macros, JSX, light type inference (Rust) |
+| Dedicated extractors | Rust, Python, JavaScript, TypeScript, TSX | Definitions, imports, calls, aliases, reexports, constants, macros, JSX, light type inference (Rust) |
 | tree-sitter queries (default build) | C, C++, Go, Zig, Java, Kotlin, C#, PHP, Ruby, Bash, Lua, Dart, Elixir | Definitions, imports, inheritance where the language has it, calls the file itself can prove |
 | tree-sitter queries (default build), structure only | HTML, CSS, GraphQL, Protobuf, HCL/Terraform, Dockerfile | Ids, custom properties, types, services, blocks, build stages; almost no links |
-| tree-sitter queries (opt-in) | Swift, Scala, SQL (`lang-large`), JSON, YAML, TOML (`lang-config`) | Same as above; data formats give top-level keys only |
+| tree-sitter queries (opt in) | Swift, Scala, SQL (`lang-large`), JSON, YAML, TOML (`lang-config`) | Same as above; data formats give top level keys only |
 | Text analysis (fallback) | Luau, Solidity, Haskell, OCaml, F#, Erlang, Clojure, Julia, Nim, Odin, Crystal, R, Perl, PowerShell, Batch, Nix, GLSL, WGSL, HLSL, Metal, CUDA, Verilog, VHDL, Assembly, GDScript, Objective-C, Fortran, COBOL, Pascal, Ada, Groovy, SCSS, Vue, Svelte, Make, CMake, Just and more | Definitions with real line ranges, file imports, calls to a function the same file defines once |
 | Text analysis (unknown extension) | Anything else that reads like code | Same, only when at least one definition is found |
 | Your own rules | Languages declared in `rustiphy.toml` | Same as the fallback, with your patterns |
@@ -123,7 +241,7 @@ Every file goes through the most precise engine available, and symbols never lin
 
 Files are recognized by `rustiphy.toml`, then exact name (`Dockerfile`, `Makefile`, `CMakeLists.txt`, `Jenkinsfile`...), extension (`.h`, `.m`, `.pl`, `.fs` and `.v` are settled by content), then shebang.
 
-### Cargo features
+#### Cargo features
 
 | Feature | Grammars | Default |
 | --- | --- | --- |
@@ -143,7 +261,7 @@ cargo install --path crates/rustiphy-cli --features lang-all     # every grammar
 cargo install --path crates/rustiphy-cli --no-default-features   # smallest binary
 ```
 
-### Declare a language
+#### Declare a language
 
 Put a `rustiphy.toml` at the repository root. No rebuild of `rustiphy` is needed, and a running server picks up changes to the file.
 
@@ -165,9 +283,9 @@ function = ['^job (?P<name>\w+)']  # trait, interface, type, const, macro
 struct = ['^shape (?P<name>\w+)']
 ```
 
-Patterns are linear-time regular expressions (no look-around) where `^` and `$` match at line ends, applied after comments are removed. An invalid pattern stops the build with the language and the rule at fault.
+Patterns are linear time regular expressions (no lookaround) where `^` and `$` match at line ends, applied after comments are removed. An invalid pattern stops the build with the language and the rule at fault.
 
-### Limits
+#### Limits
 
 - A call is linked only when the file proves its target. Calls on a receiver of unknown type, builtins and external packages produce no edge, so `find_callers` can miss callers outside Rust, Python, JavaScript and TypeScript. It is not a proof that code is unused.
 - Text analysis links calls within one file only, and only when written `name(...)`: languages that call without parentheses (Haskell, OCaml, Clojure, PowerShell, Batch, Nix) get few or no call edges.
@@ -176,7 +294,7 @@ Patterns are linear-time regular expressions (no look-around) where `^` and `$` 
 - Binary files, files that are not UTF-8 (text analysis only), generated files, lockfiles, minified bundles, and `vendor`, `build`, `out`, `obj`, `Pods` directories (outside the five dedicated languages) are skipped.
 - SCSS goes through text analysis: its grammar crate does not compile with MSVC. Grammars cannot be loaded at run time: that needs `unsafe` dynamic libraries, which this workspace forbids.
 
-## Multi-repository workspaces
+### Multiple repositories
 
 Query several local repositories as one graph, with the links between them.
 
@@ -234,7 +352,7 @@ Limits:
 
 Measurements are in [docs/WORKSPACE_BENCHMARKS.md](docs/WORKSPACE_BENCHMARKS.md).
 
-## Server
+### Server
 
 `rustiphy serve` hosts workspaces for several users over authenticated MCP (Streamable HTTP, stateless). The local CLI and the stdio MCP server stay free, offline, without an account, and are unchanged.
 
@@ -260,17 +378,17 @@ The hosted server at `api.rustiphy.xyz` is in early access: the first month of p
 
 The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_DEPLOY.md](docs/SERVER_DEPLOY.md). Paid plans can be sold through Polar: see the billing section of the same document.
 
-## Index and performance
+### Index and performance
 
-- The index lives in `.rustiphy/index.redb`. Files are re-read only when their size or
-  modification time changed (an edit made in the last 2 seconds is always re-hashed).
+- The index lives in `.rustiphy/index.redb`. Files are read again only when their size or
+  modification time changed (an edit made in the last 2 seconds is always hashed again).
 - Rust method calls resolve through the receiver's inferred type: parameters and annotated
   `let`s, constructors such as `Type::new()` or struct literals, and struct fields. An untyped
-  receiver never falls back to a repo-wide guess, so a std method name on an unknown receiver
+  receiver never falls back to a repo wide guess, so a std method name on an unknown receiver
   produces no edge.
 - JavaScript and TypeScript imports honor `compilerOptions.paths` and `baseUrl` from
   `tsconfig.json` or `jsconfig.json` at the repository root; configured aliases map to exact
-  files. Without a config, `@/` and `~/` keep the generic root-alias fallback.
+  files. Without a config, `@/` and `~/` keep the generic root alias fallback.
 - Skipped by default: `.git`, `target`, `node_modules`, `.venv`, `venv`, `__pycache__`,
   `dist`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.tox`, `.mypy_cache`, `.pytest_cache`,
   anything in `.gitignore` or `.ignore`, minified bundles (by name or by line length),
@@ -281,7 +399,7 @@ The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_D
   `rustiphy enrich` live in the same file, so after a redb format change they are
   regenerated by running `rustiphy enrich` again.
 
-## Commands
+### Commands
 
 ```sh
 rustiphy build [PATH]            # create or refresh .rustiphy/index.redb (alias: index)
@@ -303,9 +421,9 @@ Useful options:
 * `skeleton --focus name1,name2` keeps those function bodies intact.
 * `view --port 0 --no-open` picks any free port and does not open a browser.
 
-### Local LLM summaries
+#### Local LLM summaries
 
-`enrich` (or `build --semantic`) queries an OpenAI-compatible local endpoint for one-line symbol summaries, cached by BLAKE3 content hash so unchanged code is never summarized twice (0 cloud tokens). The default target is Ollama at `http://localhost:11434/v1` with `qwen2.5-coder:7b`.
+`enrich` (or `build --semantic`) queries a local endpoint compatible with OpenAI for one line symbol summaries, cached by BLAKE3 content hash so unchanged code is never summarized twice (0 cloud tokens). The default target is Ollama at `http://localhost:11434/v1` with `qwen2.5-coder:7b`.
 
 Override with flags or environment variables:
 
@@ -317,15 +435,17 @@ Override with flags or environment variables:
 
 `--concurrency` sets how many requests run at once (default `4`).
 
-## Workspace
+### Crates
 
 | Crate | Role |
 | --- | --- |
 | `rustiphy-core` | Language registry, AST and text extraction, code graph, `redb` storage, watcher |
 | `rustiphy-compact` | Token budgets, compact DSL, graph slicer, AST skeletons |
 | `rustiphy-llm` | Local LLM summaries cached by content hash |
-| `rustiphy` | CLI, MCP server, multi-agent setup, and web viewer |
+| `rustiphy` | CLI, MCP server, setup for several agents, and web viewer |
 
-## License
+## Privacy and license
+
+The website sets no cookie and loads nothing from another domain: No trackers. No third party cookies. The local CLI works offline.
 
 MIT, see [LICENSE](LICENSE).

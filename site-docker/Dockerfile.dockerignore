@@ -2,4 +2,10 @@
 !site/index.html
 !site/style.css
 !site/motion.js
+!site/robots.txt
+!site/sitemap.xml
+!site/llms.txt
+!site/og-image.png
+!site/favicon.svg
+!site/apple-touch-icon.png
 !site-docker/nginx.conf

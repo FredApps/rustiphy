@@ -1,0 +1,44 @@
+# rustiphy
+
+> rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget. The local CLI is MIT licensed and has no limits. A hosted MCP server, in early access, shares one graph with a team.
+
+## Facts
+
+- 24+ languages, read with tree-sitter grammars and text analysis.
+- No LLM needed. The local CLI and its MCP server work offline, without an account.
+- Answers are cut to a token budget, 900 by default. Example: `rustiphy query enqueue --depth 1 --budget 900` returns 4 callers and 6 callees in 504 / 900 tokens.
+- Hosted plans: free, 0 EUR per month, 1 repository, 1 member, no hosted queries or syncs. pro, 10 EUR per month, 10 repositories, 10 members. team, 25 EUR per month, 30 repositories, 100 members.
+- Early access: 1 month free on pro and team. Organizations are activated by hand.
+- The server can also be self hosted with Docker Compose.
+- The website: No trackers. No third party cookies.
+
+## Benchmark
+
+Tokens of the architecture overview, graphify 0.9.132 against rustiphy. Code only, no LLM, exact o200k counts, LF line ends, fixed commits, one Windows machine.
+
+| Repository | graphify | rustiphy | Fewer tokens | Full build, graphify / rustiphy |
+| --- | --- | --- | --- | --- |
+| kalyz-portal | 5,252 | 873 | 6.02x | 4.1 s / 0.12 s |
+| LLM-Surgeon | 26,247 | 848 | 30.95x | 19.2 s / 0.58 s |
+| mistral.rs | 65,536 | 884 | 74.14x | 107.2 s / 1.70 s |
+
+- These ratios are for the overview of a repository. On a single symbol query the gain is 1.4x to 2x.
+- On mistral.rs, graphify counts 1,699 files and rustiphy 1,647. They share 1,638. graphify adds 61 (58 JSON, TOML and YAML files, 2 minified bundles, 1 `.d.ts`), rustiphy adds 9 (4 Dockerfiles, 1 Makefile, 3 HTML pages, 1 `.pyi`).
+- An earlier local run showed 29.31x on LLM-Surgeon, on a copy of 508 files that also held uncommitted ones, and 6.08x on kalyz-portal, a 1% gap that is not explained.
+
+## When to choose it
+
+- Choose rustiphy to give coding agents the callers, callees and architecture of code in few tokens, on one machine or shared by a team.
+- Prefer graphify to map docs, PDFs, images and video, to parse more languages, or to host 3 repositories for free.
+- Prefer Serena to edit and rename symbols through language servers. rustiphy only reads.
+- Prefer Sourcegraph to search by meaning, or through past commits and diffs.
+- Prefer CodeRabbit or Greptile to review pull requests.
+- Prefer RAG with a vector database for questions about prose, or without a symbol name.
+
+## Links
+
+- [Website](https://rustiphy.xyz/): product, pricing and FAQ
+- [GitHub repository](https://github.com/truekiwwy/rustiphy): source code, MIT license
+- [README](https://github.com/truekiwwy/rustiphy#readme): install, commands, languages and limits
+- [Issues](https://github.com/truekiwwy/rustiphy/issues): questions and early access requests
+- [Benchmark script](https://github.com/truekiwwy/rustiphy/blob/main/benchmarks/overview_bench.py): run the figures above again
