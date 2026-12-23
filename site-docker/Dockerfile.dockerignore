@@ -1,4 +1,5 @@
 *
 !site/index.html
 !site/style.css
+!site/motion.js
 !site-docker/nginx.conf

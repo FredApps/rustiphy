@@ -1,8 +1,10 @@
 # Public site
 
-`site/` is the page of `rustiphy.xyz`: three static files, `index.html`, `style.css` and `_headers` (response headers, for Cloudflare Pages; `site-docker/nginx.conf` repeats them, so change both together). No build step, no JavaScript, no external resource. Preview it by opening `site/index.html`.
+`site/` is the page of `rustiphy.xyz`: four static files, `index.html`, `style.css`, `motion.js` and `_headers` (response headers, for Cloudflare Pages; `site-docker/nginx.conf` repeats them, so change both together). No build step, no external resource. Preview it by opening `site/index.html`.
 
-Prices and limits repeat `crates/rustiphy-server/src/plan.rs`: change both together. The slice shown at the top is a captured answer of `rustiphy query`, and the measurements are those of the README.
+The scroll scenes are CSS keyframes on scroll timelines. `motion.js` only acts in browsers without `animation-timeline`: it reads the layout and writes the progress of each scene in `--p`. It makes no request and stores nothing. With reduced motion, or without the script, the page rests in its final flat state.
+
+Prices and limits repeat `crates/rustiphy-server/src/plan.rs`: change both together. The slice shown at the top is a captured answer of `rustiphy query`, and the measurements are those of the README. The stack in `Scale` is drawn to scale from the o200k token counts of the six files in that slice, listed in `style.css`.
 
 ## Publish
 
@@ -20,7 +22,7 @@ ssh kiwwy@100.81.57.39 'cd rustiphy-site && docker compose -f site-docker/compos
 
 A new file in `site/` must also be added to `site-docker/Dockerfile` and `site-docker/Dockerfile.dockerignore`, or it is not published.
 
-Cloudflare keeps `style.css` for up to 4 hours. When it changes, also change the `?v=` value of its link in `site/index.html` (the first 8 characters of its SHA-256), or visitors get the new page with the old styles.
+Cloudflare keeps `style.css` and `motion.js` for up to 4 hours. When one of them changes, also change the `?v=` value of its link in `site/index.html` (the first 8 characters of its SHA-256), or visitors get the new page with the old files.
 
 ## Early access
 

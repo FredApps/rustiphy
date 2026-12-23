@@ -14,7 +14,8 @@
 <meta property="og:title" content="rustiphy: one live code graph for your repositories and agents">
 <meta property="og:description" content="Shared code context for AI coding agents, over MCP, in fewer tokens. Early access: 1 month free.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23123d6a'/%3E%3Cpath d='M6 8 16 16M6 24 16 16M26 16H16' stroke='%23cfe2f7' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23f2c14e'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=a22fa512">
+<link rel="stylesheet" href="style.css?v=6784f35d">
+<script src="motion.js?v=dd5785de" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -39,13 +40,13 @@
 <main id="main">
   <section class="hero">
     <div class="wrap">
-      <p class="tag">Early access · 1 month free</p>
-      <h1><span>One live code graph.</span> <span>Every repo, every agent.</span></h1>
-      <div class="pitch">
+      <p class="tag fade">Early access · 1 month free</p>
+      <h1 class="fade"><span>One live code graph.</span> <span>Every repo, every agent.</span></h1>
+      <div class="pitch fade">
         <p>Agents ask for a symbol over MCP and get its callers and callees, not whole files.</p>
         <p class="actions"><a class="button primary" href="https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request&amp;body=Plan%3A%20pro%20or%20team%0AWhat%20I%20would%20use%20rustiphy%20for%3A%0APublic%20handle%20or%20contact%20to%20reach%20me%3A%0A%0AThis%20issue%20is%20public.%20Do%20not%20post%20secrets%2C%20tokens%2C%20private%20repository%20names%20or%20payment%20proofs%20here.%0A">Request access</a><a class="button" href="#pricing">See pricing</a></p>
       </div>
-      <ul class="facts">
+      <ul class="facts fade">
         <li>24+ languages</li>
         <li>No LLM needed</li>
         <li>MIT license</li>
@@ -54,50 +55,67 @@
 
       <figure>
         <div class="track">
-        <div class="window print">
-          <div class="titlebar"><code>rustiphy query enqueue <span>--depth 1</span> <span>--budget 900</span></code><span class="tag">LIVE SLICE</span></div>
-          <div class="drawing">
-            <div class="side callers">
-              <h2>Callers</h2>
-              <ul>
-            <li><code>apply</code><span>admin.rs:427</span></li>
-            <li><code>Server::start</code><span>lib.rs:106</span></li>
-            <li><code>receive</code><span>webhook.rs:83</span></li>
-            <li><code>start_sync</code><span>http.rs:270</span></li>
-              </ul>
+          <div class="window print">
+            <div class="titlebar"><code>rustiphy query enqueue <span>--depth 1</span> <span>--budget 900</span></code><span class="tag">LIVE SLICE</span></div>
+            <div class="drawing">
+              <div class="side callers">
+                <h2>Callers</h2>
+                <ul>
+                  <li><code>apply</code><span>admin.rs:427</span></li>
+                  <li><code>Server::start</code><span>lib.rs:106</span></li>
+                  <li><code>receive</code><span>webhook.rs:83</span></li>
+                  <li><code>start_sync</code><span>http.rs:270</span></li>
+                </ul>
+              </div>
+              <div class="edges in" aria-hidden="true">
+                <svg class="across" viewBox="0 0 100 256" preserveAspectRatio="none">
+                  <path d="M0 62C50 62 50 128 100 128"/>
+                  <path d="M0 106C50 106 50 128 100 128"/>
+                  <path d="M0 150C50 150 50 128 100 128"/>
+                  <path d="M0 194C50 194 50 128 100 128"/>
+                </svg>
+                <svg class="down" viewBox="0 0 100 28" preserveAspectRatio="none">
+                  <path d="M25 0C25 14 50 14 50 28"/>
+                  <path d="M75 0C75 14 50 14 50 28"/>
+                </svg>
+                <span class="pulse"><i></i></span>
+              </div>
+              <div class="core">
+                <i class="socket"></i><i class="plumb"></i><i class="plumb"></i>
+                <div class="seed"><code>enqueue</code><span>sync.rs:73</span></div>
+              </div>
+              <div class="edges out" aria-hidden="true">
+                <svg class="across" viewBox="0 0 100 256" preserveAspectRatio="none">
+                  <path d="M0 128C50 128 50 18 100 18"/>
+                  <path d="M0 128C50 128 50 62 100 62"/>
+                  <path d="M0 128C50 128 50 106 100 106"/>
+                  <path d="M0 128C50 128 50 150 100 150"/>
+                  <path d="M0 128C50 128 50 194 100 194"/>
+                  <path d="M0 128C50 128 50 238 100 238"/>
+                </svg>
+                <svg class="down" viewBox="0 0 100 28" preserveAspectRatio="none">
+                  <path d="M50 0C50 14 25 14 25 28"/>
+                  <path d="M50 0C50 14 75 14 75 28"/>
+                </svg>
+              </div>
+              <div class="side callees">
+                <h2>Callees</h2>
+                <ul>
+                  <li><code>drain</code><span>sync.rs:96</span></li>
+                  <li><code>Queue::finish</code><span>sync.rs:61</span></li>
+                  <li><code>Org::check_service</code><span>tenant.rs:318</span></li>
+                  <li><code>Store::set_sync</code><span>tenant.rs:854</span></li>
+                  <li><code>Store::check_within_plan</code><span>tenant.rs:838</span></li>
+                  <li><code>Org::repo</code><span>tenant.rs:310</span></li>
+                </ul>
+              </div>
             </div>
-            <svg class="edges in" viewBox="0 0 100 314" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 76C50 76 50 157 100 157"/>
-            <path d="M0 130C50 130 50 157 100 157"/>
-            <path d="M0 184C50 184 50 157 100 157"/>
-            <path d="M0 238C50 238 50 157 100 157"/>
-            </svg>
-            <div class="seed"><code>enqueue</code><span>sync.rs:73</span></div>
-            <svg class="edges out" viewBox="0 0 100 314" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 157C50 157 50 22 100 22"/>
-            <path d="M0 157C50 157 50 76 100 76"/>
-            <path d="M0 157C50 157 50 130 100 130"/>
-            <path d="M0 157C50 157 50 184 100 184"/>
-            <path d="M0 157C50 157 50 238 100 238"/>
-            <path d="M0 157C50 157 50 292 100 292"/>
-            </svg>
-            <div class="side callees">
-              <h2>Callees</h2>
-              <ul>
-            <li><code>drain</code><span>sync.rs:96</span></li>
-            <li><code>Queue::finish</code><span>sync.rs:61</span></li>
-            <li><code>Org::check_service</code><span>tenant.rs:318</span></li>
-            <li><code>Store::set_sync</code><span>tenant.rs:854</span></li>
-            <li><code>Store::check_within_plan</code><span>tenant.rs:838</span></li>
-            <li><code>Org::repo</code><span>tenant.rs:310</span></li>
-              </ul>
+            <div class="budget">
+              <p><span><strong>504</strong> / 900 tokens</span><span>56% of the budget</span></p>
+              <div class="gauge" aria-hidden="true"><i></i></div>
             </div>
+            <i class="sheen"></i>
           </div>
-          <div class="budget">
-            <p><span><strong>504</strong> / 900 tokens</span><span>56% of the budget</span></p>
-            <div class="gauge" aria-hidden="true"><i></i></div>
-          </div>
-        </div>
         </div>
         <figcaption>A real answer, captured on the source of rustiphy. Calls between callees are included but not drawn.</figcaption>
       </figure>
@@ -108,7 +126,7 @@
     <div class="wrap">
       <div class="head"><h2>Three steps</h2><p>From a GitHub issue to a graph your whole team can query.</p></div>
       <ol class="steps">
-        <li>
+        <li class="scene">
           <span class="number" aria-hidden="true">01</span>
           <h3>Request access</h3>
           <p>Open a GitHub issue. We create your organization by hand and send access in private.</p>
@@ -116,7 +134,7 @@
 use      two repositories
 contact  your public handle</code></pre>
         </li>
-        <li>
+        <li class="scene">
           <span class="number" aria-hidden="true">02</span>
           <h3>Add repositories</h3>
           <p>Add your repositories and a push webhook. Every push updates the shared graph.</p>
@@ -124,7 +142,7 @@ contact  your public handle</code></pre>
 github.com/acme/web   main
 webhook               push</code></pre>
         </li>
-        <li>
+        <li class="scene">
           <span class="number" aria-hidden="true">03</span>
           <h3>Connect agents</h3>
           <p>Point your agents at one MCP address. Answers are cut to a token budget.</p>
@@ -140,8 +158,24 @@ webhook               push</code></pre>
   <section id="scale">
     <div class="wrap">
       <div class="head"><h2>Constant context</h2><p>Tokens an agent reads to learn an architecture. All bars share one scale.</p></div>
+      <div class="compare">
+      <figure class="stack scene print">
+        <svg class="iso" viewBox="-135 -238 393 316" aria-hidden="true">
+            <g><polygon class="left" points="0,-48.4 116.7,13.4 116.7,61.8 0,0"/><polygon class="right" points="116.7,13.4 233.4,-48.4 233.4,0 116.7,61.8"/><polygon class="face" points="0,-48.4 116.7,-110.2 233.4,-48.4 116.7,13.4"/><path d="M0 -43.4L116.7 18.4 233.4 -43.4M0 -38.4L116.7 23.4 233.4 -38.4M0 -33.4L116.7 28.4 233.4 -33.4M0 -28.4L116.7 33.4 233.4 -28.4M0 -23.4L116.7 38.4 233.4 -23.4M0 -18.4L116.7 43.4 233.4 -18.4M0 -13.4L116.7 48.4 233.4 -13.4M0 -8.4L116.7 53.4 233.4 -8.4M0 -3.4L116.7 58.4 233.4 -3.4"/></g>
+            <g><polygon class="left" points="0,-93.5 116.7,-31.7 116.7,9.4 0,-52.4"/><polygon class="right" points="116.7,-31.7 233.4,-93.5 233.4,-52.4 116.7,9.4"/><polygon class="face" points="0,-93.5 116.7,-155.3 233.4,-93.5 116.7,-31.7"/><path d="M0 -88.5L116.7 -26.7 233.4 -88.5M0 -83.5L116.7 -21.7 233.4 -83.5M0 -78.5L116.7 -16.7 233.4 -78.5M0 -73.5L116.7 -11.7 233.4 -73.5M0 -68.5L116.7 -6.7 233.4 -68.5M0 -63.5L116.7 -1.7 233.4 -63.5M0 -58.5L116.7 3.3 233.4 -58.5"/></g>
+            <g><polygon class="left" points="0,-114.7 116.7,-52.9 116.7,-35.7 0,-97.5"/><polygon class="right" points="116.7,-52.9 233.4,-114.7 233.4,-97.5 116.7,-35.7"/><polygon class="face" points="0,-114.7 116.7,-176.5 233.4,-114.7 116.7,-52.9"/><path d="M0 -109.7L116.7 -47.9 233.4 -109.7M0 -104.7L116.7 -42.9 233.4 -104.7M0 -99.7L116.7 -37.9 233.4 -99.7"/></g>
+            <g class="slice"><polygon class="glow" points="0,-126 116.7,-187.8 233.4,-126 116.7,-64.2"/><polygon class="left" points="0,-126 116.7,-64.2 116.7,-61.9 0,-123.7"/><polygon class="right" points="116.7,-64.2 233.4,-126 233.4,-123.7 116.7,-61.9"/><polygon class="face" points="0,-126 116.7,-187.8 233.4,-126 116.7,-64.2"/></g>
+            <g><polygon class="left" points="0,-143.5 116.7,-81.7 116.7,-73.2 0,-135"/><polygon class="right" points="116.7,-81.7 233.4,-143.5 233.4,-135 116.7,-73.2"/><polygon class="face" points="0,-143.5 116.7,-205.3 233.4,-143.5 116.7,-81.7"/><path d="M0 -138.5L116.7 -76.7 233.4 -138.5"/></g>
+            <g><polygon class="left" points="0,-155.2 116.7,-93.4 116.7,-85.7 0,-147.5"/><polygon class="right" points="116.7,-93.4 233.4,-155.2 233.4,-147.5 116.7,-85.7"/><polygon class="face" points="0,-155.2 116.7,-217 233.4,-155.2 116.7,-93.4"/><path d="M0 -150.2L116.7 -88.4 233.4 -150.2"/></g>
+            <g><polygon class="left" points="0,-163.4 116.7,-101.6 116.7,-97.4 0,-159.2"/><polygon class="right" points="116.7,-101.6 233.4,-163.4 233.4,-159.2 116.7,-97.4"/><polygon class="face" points="0,-163.4 116.7,-225.2 233.4,-163.4 116.7,-101.6"/></g>
+        </svg>
+        <figcaption>
+          <p><strong>504 tokens</strong> one slice of rustiphy</p>
+          <p><strong>6 whole files</strong> for the same answer</p>
+        </figcaption>
+      </figure>
       <ul class="scale print">
-        <li class="kalyz">
+        <li class="kalyz scene">
           <div class="repo"><h3>kalyz-portal</h3><p>158 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>5,307</b></dd></div>
@@ -149,7 +183,7 @@ webhook               push</code></pre>
           </dl>
           <p class="ratio"><strong>6.08x</strong> fewer tokens</p>
         </li>
-        <li class="surgeon">
+        <li class="surgeon scene">
           <div class="repo"><h3>LLM-Surgeon</h3><p>508 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>26,351</b></dd></div>
@@ -157,7 +191,7 @@ webhook               push</code></pre>
           </dl>
           <p class="ratio"><strong>29.31x</strong> fewer tokens</p>
         </li>
-        <li class="mistral">
+        <li class="mistral scene">
           <div class="repo"><h3>mistral.rs</h3><p>1,647 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>65,536</b></dd></div>
@@ -166,7 +200,8 @@ webhook               push</code></pre>
           <p class="ratio"><strong>74.14x</strong> fewer tokens</p>
         </li>
       </ul>
-      <p class="note"><code>GRAPH_REPORT.md</code> of graphify 0.9.132 against <code>get_architecture_map</code> of rustiphy at its default budget. Same Windows machine, code only, no LLM, o200k tokens. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method in the README</a>.</p>
+      </div>
+      <p class="note">The stack is the <code>enqueue</code> query above, with thickness to scale. The bars compare <code>GRAPH_REPORT.md</code> of graphify 0.9.132 with <code>get_architecture_map</code> of rustiphy at its default budget. Same Windows machine, code only, no LLM, o200k tokens. <a href="https://github.com/truekiwwy/rustiphy#why-rustiphy-benchmarks">Method in the README</a>.</p>
     </div>
   </section>
 
@@ -240,12 +275,13 @@ webhook               push</code></pre>
         <p class="note">The first launch registers rustiphy with Claude Code, Codex CLI and OpenCode, plus Gemini CLI, Antigravity and Cursor when installed. Set <code>RUSTIPHY_NO_AUTO_SETUP=1</code> to opt out.</p>
         <p class="note">These commands install the current source. Release 0.1.0 on crates.io is older: Rust, Python, JavaScript and TypeScript only, no workspaces, no server.</p>
       </div>
-      <div class="window print">
+      <div class="window print scene">
         <div class="titlebar"><span>shell</span></div>
         <pre class="shell"><code><span>cargo install --git https://github.com/truekiwwy/rustiphy rustiphy</span>
 <span>cd path/to/repository</span>
 <span>rustiphy build</span>
 <span>rustiphy view</span></code></pre>
+        <i class="sheen"></i>
       </div>
     </div>
   </section>
