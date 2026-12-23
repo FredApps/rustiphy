@@ -14,7 +14,7 @@ Left: upload `docs/assets/social-preview.png` in `Settings`, `General`, `Social 
 
 1. Add a property of type `Domain` for `rustiphy.xyz` at <https://search.google.com/search-console>.
 2. Copy the `TXT` record it gives into the DNS of Cloudflare, on the root name, then verify.
-3. In `Sitemaps`, submit `https://rustiphy.xyz/sitemap.xml`.
+3. In `Sitemaps`, submit `https://rustiphy.xyz/sitemap.xml`. It lists `index.html` and `security.html`.
 4. In `URL inspection`, enter `https://rustiphy.xyz/` and choose `Request indexing`.
 
 ## 3. Bing Webmaster Tools and IndexNow

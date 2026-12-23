@@ -14,11 +14,13 @@
 
 # rustiphy
 
-rustiphy turns your repositories into one live code graph and serves callers, callees and slices to AI coding agents over MCP, within a token budget. It is for developers and teams who work with coding agents: the local CLI is MIT licensed and has no limits, and a hosted MCP server shares one graph with a whole team.
+rustiphy is a multi-repo code graph for coding agents. It traces callers across packages, contracts and HTTP calls, where `grep` is not enough, and answers over MCP within a token budget. For a team, a shared server updates the graph on each push: run it yourself without limits, or join the hosted pilot. The CLI and the server are MIT licensed.
+
+It only reads: no edit, no rename, no pull request review, no search by meaning, no docs or media. It is tested on Windows and Linux, not on macOS. It began as a native Rust rewrite of [graphify](https://github.com/Graphify-Labs/graphify).
 
 Official site: <https://rustiphy.xyz/>. The name is spelled with "ph": rustiphy is unrelated to the `rustify` HTTP crate, Rustify learning sites, or Rust game servers.
 
-[Live site](https://rustiphy.xyz/) | [Benchmark](#why-rustiphy-benchmarks) | [Pricing](https://rustiphy.xyz/#pricing) | [Issues](https://github.com/truekiwwy/rustiphy/issues)
+[Live site](https://rustiphy.xyz/) | [Benchmark](#why-rustiphy-benchmarks) | [Pricing](https://rustiphy.xyz/#pricing) | [Security](https://rustiphy.xyz/security.html) | [Issues](https://github.com/truekiwwy/rustiphy/issues)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/truekiwwy/rustiphy/main/docs/assets/slice-dark.svg">
@@ -27,13 +29,13 @@ Official site: <https://rustiphy.xyz/>. The name is spelled with "ph": rustiphy 
 
 ## Why rustiphy? (Benchmarks)
 
-**Constant context.** An agent that opens whole files reads more as the repository grows. The architecture overview of rustiphy stays under its budget of 900 tokens, whatever the size.
+**An overview that stays small.** The table sets the full report of graphify against the rustiphy map, which is capped at 900 tokens, so the ratio grows with the repository. It says nothing about finding one symbol: there the gain is 1.4x to 2x. Only mistral.rs is public, so it is the only row you can measure again.
 
-| Repository | Files | graphify 0.9.132 | rustiphy | Fewer tokens | Full build, graphify / rustiphy |
+| Repository | Files | graphify 0.9.132 | rustiphy | Report / capped map | Full build, graphify / rustiphy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| kalyz-portal | 158 | 5,252 | **873** | **6.02x** | 4.1 s / **0.12 s** |
-| LLM-Surgeon | 411 | 26,247 | **848** | **30.95x** | 19.2 s / **0.58 s** |
-| mistral.rs | 1,647 | 65,536 | **884** | **74.14x** | 107.2 s / **1.70 s** |
+| kalyz-portal | 158 | 5,252 | **873** | 6.02x | 4.1 s / **0.12 s** |
+| LLM-Surgeon | 411 | 26,247 | **848** | 30.95x | 19.2 s / **0.58 s** |
+| mistral.rs | 1,647 | 65,536 | **884** | 74.14x | 107.2 s / **1.70 s** |
 
 Run it again, with `uv` and `rustiphy` installed:
 
@@ -45,6 +47,7 @@ uv run benchmarks/overview_bench.py
 - **One symbol is a smaller gap.** On single symbol queries the gain is 1.4x to 2x, not 74x: 1,722 / 876 tokens on kalyz-portal, 1,146 / 762 on LLM-Surgeon, 1,221 / 889 on mistral.rs, averaged over the same 5 symbols per repository. graphify returned no node for 2 of the 5 on LLM-Surgeon and on mistral.rs, which lowers its average there.
 - **1,699 or 1,647 files.** On mistral.rs, graphify counts 1,699 code files and rustiphy indexes 1,647. They share 1,638. graphify adds 61: 58 JSON, TOML and YAML files, 2 minified bundles and 1 `.d.ts`. rustiphy adds 9: 4 Dockerfiles, 1 Makefile, 3 HTML pages and 1 `.pyi`.
 - **Earlier figures.** Our first local run showed 29.31x on LLM-Surgeon, on a copy of 508 files that also held uncommitted ones, and 6.08x on kalyz-portal, a 1% gap we have not explained. The table above uses commits anyone with the repository can check out.
+- **Against ripgrep.** On 10 fixed questions, ripgrep with a well chosen pattern was exact on 9 and rustiphy on 7, for about the same number of tokens (302 and 306 on average). rustiphy won where names are ambiguous between repositories, ripgrep where the receiver has no type or the package is CommonJS. Details in [benchmarks/task_eval](https://github.com/truekiwwy/rustiphy/blob/main/benchmarks/task_eval/README.md).
 
 <details>
 <summary>Other measurements of that first local run</summary>
@@ -83,7 +86,7 @@ Ask for one symbol, with its callers and callees:
 rustiphy query enqueue --depth 1 --budget 900
 ```
 
-The first launch registers the MCP server with the coding agents found on your machine. Set `RUSTIPHY_NO_AUTO_SETUP=1` to opt out, and see [Agent setup](#agent-setup).
+The first launch registers the MCP server with your coding agents and lists each file it creates or changes. Set `RUSTIPHY_NO_AUTO_SETUP=1` to prevent it, run `rustiphy disconnect` to undo it, and see [Agent setup](#agent-setup).
 
 <details>
 <summary>Other ways to install</summary>
@@ -114,52 +117,68 @@ The binary goes to `~/.cargo/bin`.
 2. **Keep it live.** A file watcher refreshes the local graph as files change. On the hosted server, each push updates it.
 3. **Answer within a budget.** Agents ask over MCP for a map, a symbol or a slice, and get an answer cut to a token budget, 900 by default.
 
-## Local CLI and hosted MCP
+## Pricing
 
-The CLI and its MCP server run offline on your machine, without an account. The hosted server is in early access and shares one graph with a team.
+The software is free. You pay us to run it.
 
-| | Local CLI | Hosted free | Hosted pro | Hosted team |
-| :--- | :--- | :--- | :--- | :--- |
-| Price | 0 EUR, MIT license | 0 EUR/month | 10 EUR/month | 25 EUR/month |
-| Repositories | No limit | 1 | 10 | 30 |
-| Members | No account | 1 | 10 | 100 |
-| Hosted queries and syncs | No, runs on your machine | No | Yes | Yes |
-| Early access | | | 1 month free | 1 month free |
+| You are | You take | Price | Limits |
+| :--- | :--- | :--- | :--- |
+| One developer | Local CLI and MCP server, offline, no account | 0 EUR, MIT | None |
+| A team with its own server | The same server with [Docker Compose](https://github.com/truekiwwy/rustiphy/blob/main/docs/SERVER_DEPLOY.md) | 0 EUR, MIT | None, with `edition = "self-hosted-unlimited"` |
+| A team with no server to manage | Hosted pilot, private, 5 teams at most | Free during the pilot | pro: 10 members, 10 repositories. team: 100 members, 30 repositories |
 
-You can also run the server yourself: see [Server](#server).
+After the pilot, hosting costs 10 EUR (pro) or 25 EUR (team) a month for the whole organization, not per person. No payment and no card during the pilot. Card payment through Polar opens only once it has been tested for real. To join, write to [contact@rustiphy.xyz](mailto:contact@rustiphy.xyz).
+
+What the hosted server protects, and what it does not, is on the [security page](https://rustiphy.xyz/security.html).
 
 ## Comparison, and where others are better
 
-Facts checked in December 2026.
+Facts read in each project on 23 December 2026.
 
 | | rustiphy | graphify | Whole files |
 | :--- | :--- | :--- | :--- |
 | Code graph | Calls and imports, 24+ languages | Calls and imports, about 40 languages | None, plain text |
 | LLM | Never needed | Not for code. Docs and media use one | Nothing to build |
 | Token budget | Maps and slices, 900 by default | CLI queries, 2,000 by default | Grows with the files |
-| Shared MCP server | Hosted from 10 EUR, or on your server | Hosted, free for 3 repositories | None |
+| Shared MCP server | On your server, or hosted pilot | Hosted, with a free plan | None |
 | License | MIT | Apache 2.0 | None needed |
+
+Other code graphs for agents. This is not a ranking of speed or accuracy: we only measured graphify and Graphicle.
+
+| | License, language | Links across repositories | Shared by a team |
+| :--- | :--- | :--- | :--- |
+| rustiphy | MIT, Rust | Packages, contracts, HTTP calls | MIT server with roles, or hosted pilot |
+| [graphify](https://github.com/Graphify-Labs/graphify) | Apache 2.0, Python | Merges graphs. Links between repositories in its hosted product | Hosted, with a free plan |
+| [codegraph](https://github.com/colbymchenry/codegraph) | MIT, TypeScript and Rust | Queries other indexed projects. No links between them in its README | Local. Hosted product in beta |
+| [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | MIT, C | HTTP, gRPC, GraphQL and more | A graph file to commit |
+| [GitNexus](https://github.com/abhigyanpatwari/GitNexus) | PolyForm Noncommercial, TypeScript | Groups of repositories, matched by contract | HTTP server, or paid enterprise offer |
+| [Graphicle](https://github.com/Graphicle-AI/graphicle) | Apache 2.0, Rust | Imports between projects. HTTP routes inside one project | Free server with roles, docs and memory |
+| [graf](https://github.com/ctxrs/graf) | Apache 2.0, Rust | Merges saved graphs | No server in its README |
 
 Choose another tool when you need what it does better:
 
-- **Docs, PDFs, images and video:** [graphify](https://github.com/Graphify-Labs/graphify) maps them too, parses more languages and hosts 3 repositories for free.
+- **Docs, PDFs, images and video:** [graphify](https://github.com/Graphify-Labs/graphify) maps them too, parses more languages and has a hosted free plan.
+- **Docs, memory and past sessions beside the code, or macOS:** [Graphicle](https://github.com/Graphicle-AI/graphicle) covers them, and parses more languages with a full grammar.
 - **Editing and renaming symbols:** [Serena](https://github.com/oraios/serena) works through language servers. rustiphy only reads.
 - **Pull request review:** [Greptile](https://www.greptile.com/docs/introduction) and CodeRabbit do it. rustiphy does not.
 - **Search by meaning, at a large scale:** [Sourcegraph](https://sourcegraph.com/docs/api/mcp) also searches past commits and diffs, and a vector database suits questions without a symbol name. rustiphy matches names in the current code.
 
 ## FAQ
 
-**How does the free month work?**  
-Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of your plan. You pay nothing to start.
+**How does the pilot work?**  
+The hosted server is in a free private pilot, for 5 teams at most. Write to us: we create your organization by hand, with the limits of pro or team. No payment and no card during the pilot.
 
-**How do I pay after the free month?**  
-We renew each month with you by hand: crypto until March 2027, then card via Polar. If you stop, hosted queries and syncs stop too.
+**What happens after the pilot?**  
+Hosting will cost 10 EUR (pro) or 25 EUR (team) a month for the whole organization. Card payment, through Polar, opens only once we have tested it for real. You choose to continue, or you move to the same MIT server on your own machine.
 
 **Can I host it myself?**  
 Yes. The code is under the MIT license and the server runs with Docker Compose behind your reverse proxy. A private server can turn off every plan limit.
 
 **How do repositories sync?**  
 The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private.
+
+**Where does my code go?**  
+With the CLI, nowhere: it works offline. With the hosted server, a clone and its index stay on our server, and its operator can technically read them. [The security page](https://rustiphy.xyz/security.html) lists what is protected and what is not.
 
 **Is rustiphy related to rustify?**  
 No. rustiphy, spelled with ph, is an open source MCP code graph for AI coding agents covering rustiphy-core and rustiphy-compact on crates.io and docs.rs. It is unrelated to the rustify HTTP crate, Rustify learning sites, or Rust game servers.
@@ -186,14 +205,17 @@ On first launch of a new version, `rustiphy` automatically registers its MCP ser
 
 Gemini CLI, Antigravity, and Cursor are only configured when their directory already exists. The skill is also written to `~/.agents/skills`.
 
-Run setup manually anytime to inspect or refresh your configuration:
+The launch prints each file it created or changed, on stderr. Before the first change to a file that exists, it keeps one copy beside it, `<file>.rustiphy-bak`, and never overwrites that copy. An entry you wrote yourself is kept as it is.
 
 ```sh
-rustiphy setup
-
+rustiphy setup                  # run it again, and see the state of each agent
+rustiphy disconnect --dry-run   # list what would be removed
+rustiphy disconnect             # remove the MCP entries and the skill; later versions do not add them back
 ```
 
-Set `RUSTIPHY_NO_AUTO_SETUP=1` to disable automatic setup.
+Set `RUSTIPHY_NO_AUTO_SETUP=1` to disable automatic setup. `disconnect` is not in release 0.1.1.
+
+To uninstall by hand, remove the `rustiphy` entry from each MCP config of the table, delete the `rustiphy` folder in each skill folder and in `~/.agents/skills`, then run `cargo uninstall rustiphy`. The `.rustiphy-bak` copies are left for you to delete: they can hold the tokens your config held. The indexes are the `.rustiphy` folders of your repositories.
 
 #### Minimal Claude Code config
 
@@ -292,12 +314,13 @@ Patterns are linear time regular expressions (no lookaround) where `^` and `$` m
 
 #### Limits
 
-- A call is linked only when the file proves its target. Calls on a receiver of unknown type, builtins and external packages produce no edge, so `find_callers` can miss callers outside Rust, Python, JavaScript and TypeScript. It is not a proof that code is unused.
+- A call is linked only when the file proves its target. Calls on a receiver of unknown type, builtins and external packages produce no edge, so `find_callers` can miss callers outside Rust, Python, JavaScript and TypeScript. It is not a proof that code is unused. On an untyped receiver, or inside a macro such as `tokio::select!`, callers are missed in these languages too: check with `rg` before you delete or rename.
 - Text analysis links calls within one file only, and only when written `name(...)`: languages that call without parentheses (Haskell, OCaml, Clojure, PowerShell, Batch, Nix) get few or no call edges.
 - C and C++ prototypes are not indexed, and heavy macros can hide a definition. Kotlin types whose whole body sits on one line may be missed by the grammar.
 - C# properties and fields, CSS selectors and Terraform references are left out on purpose.
 - Binary files, files that are not UTF-8 (text analysis only), generated files, lockfiles, minified bundles, and `vendor`, `build`, `out`, `obj`, `Pods` directories (outside the five dedicated languages) are skipped.
 - SCSS goes through text analysis: its grammar crate does not compile with MSVC. Grammars cannot be loaded at run time: that needs `unsafe` dynamic libraries, which this workspace forbids.
+- Each Git worktree builds its own index and answers for its own branch. Worktrees in a hidden or ignored folder are skipped by the parent. A worktree in a visible folder that is not ignored is indexed twice by the parent: add it to `.gitignore` or `.ignore`.
 
 ### Multiple repositories
 
@@ -375,13 +398,12 @@ Create an organization, a repository and an API key at `/admin`, then point the 
 
 | Plan | EUR per month | Members | Repositories, workspaces, API keys, webhooks (each) | Hosted queries |
 | --- | --- | --- | --- | --- |
-| free | 0 | 1 | 1 repository, 1 workspace, no key or webhook | no |
 | pro | 10 | 10 | 10 | yes |
 | team | 25 | 100 | 30 | yes |
 
-The hosted server at `api.rustiphy.xyz` is in early access: the first month of pro or team is free, organizations are created by hand, and each later month is renewed by hand. Request access with a [GitHub issue](https://github.com/truekiwwy/rustiphy/issues/new?title=Early%20access%20request). Issues are public: never post secrets, tokens, private repository names or payment proofs there.
+These are the sizes of the hosted server at `api.rustiphy.xyz`, in a free private pilot of 5 teams at most. Organizations are created by hand: write to [contact@rustiphy.xyz](mailto:contact@rustiphy.xyz). Your own server has no limits with `edition = "self-hosted-unlimited"`.
 
-The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_DEPLOY.md](https://github.com/truekiwwy/rustiphy/blob/main/docs/SERVER_DEPLOY.md). Paid plans can be sold through Polar: see the billing section of the same document.
+The server does not handle TLS: put a reverse proxy in front. See [docs/SERVER_DEPLOY.md](https://github.com/truekiwwy/rustiphy/blob/main/docs/SERVER_DEPLOY.md). The server can take payments through Polar: see the billing section of the same document. It has not received a real payment yet.
 
 ### Index and performance
 
@@ -415,6 +437,8 @@ rustiphy bench [PATH]             # compare token cost with and without rustiphy
 rustiphy languages [PATH]        # list languages, their engine, Cargo feature and files
 rustiphy enrich [PATH]           # summarize symbols with a local LLM
 rustiphy mcp [PATH]              # MCP server over stdio, with a live file watcher
+rustiphy setup                   # register with your coding agents
+rustiphy disconnect [--dry-run]  # undo it
 rustiphy watch [PATH]            # keep the index up to date as files change
 rustiphy workspace CMD           # several repositories as one: init, build, status, query
 

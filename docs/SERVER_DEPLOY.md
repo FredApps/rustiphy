@@ -132,6 +132,12 @@ claude mcp add --transport http rustiphy https://api.rustiphy.xyz/mcp --header "
 | `/auth/oidc/login` | GET | none; 404 without SSO |
 | `/auth/oidc/callback` | GET | state cookie and authorization code |
 
+### Is the graph fresh?
+
+`/api/status` gives, for each repository, a `sync` object: `status` (`never` until a first sync, then `queued`, `running`, `ok` or `failed`), `commit` (what the index describes), `at` (Unix time), `detail` (the error, if any) and `runs`. After a failed sync, queries keep using the last good commit; `/admin` shows the error and that commit.
+
+Two gaps: a webhook refused for a bad signature is only in the logs and on the delivery page of GitHub or GitLab, and an MCP answer does not tell the agent that the last sync failed. Compare `commit` with the head of the branch to be sure.
+
 Keys are sent as `Authorization: Bearer rsk_...`. An organization on `free` (edition `cloud`) or suspended is refused on `/mcp`, `/api/status` and `/api/sync`.
 
 API errors are JSON: `{"error":{"code":"...","message":"..."}}`. `quota_exceeded` also carries `resource`, `used`, `limit` and `plan`. Admin pages show errors as HTML.
