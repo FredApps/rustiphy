@@ -108,3 +108,62 @@ fn build_reports_engines_and_languages_lists_them() {
     );
     assert!(!err.contains("panicked"), "{err}");
 }
+
+#[test]
+fn first_launch_names_what_it_changes_and_disconnect_undoes_it() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let run = |args: &[&str], opt_out: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_rustiphy"))
+            .args(args)
+            .current_dir(h)
+            .env("HOME", h)
+            .env("USERPROFILE", h)
+            .env("RUSTIPHY_NO_AUTO_SETUP", opt_out)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        (text(&out.stdout), text(&out.stderr))
+    };
+    let claude = h.join(".claude.json");
+    let backup = h.join(".claude.json.rustiphy-bak");
+    let original =
+        "{\n  \"mcpServers\": {\n    \"other\": {\n      \"command\": \"x\"\n    }\n  }\n}\n";
+    fs::write(&claude, original).unwrap();
+    let registered = || fs::read_to_string(&claude).unwrap().contains("rustiphy");
+
+    let (_, err) = run(&["languages"], "1");
+    assert!(err.is_empty() && !registered(), "{err}");
+    assert!(!h.join(".codex").exists());
+
+    let (out, err) = run(&["languages"], "");
+    assert!(!out.contains("[setup]"), "stdout can be an MCP channel");
+    for part in [
+        ".claude.json  updated (backup: ",
+        "config.toml  created",
+        "rustiphy disconnect",
+        "RUSTIPHY_NO_AUTO_SETUP=1",
+    ] {
+        assert!(err.contains(part), "{part} in {err}");
+    }
+    assert!(registered());
+    assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+    let (_, again) = run(&["languages"], "");
+    assert!(again.is_empty(), "{again}");
+
+    let (out, _) = run(&["disconnect", "--dry-run"], "");
+    assert!(
+        out.contains("would remove") && out.contains("nothing was changed"),
+        "{out}"
+    );
+    assert!(registered());
+
+    run(&["disconnect"], "");
+    assert_eq!(fs::read_to_string(&claude).unwrap(), original);
+    assert!(backup.exists());
+    let (_, err) = run(&["languages"], "");
+    assert!(err.is_empty() && !registered(), "stays off: {err}");
+
+    run(&["setup"], "");
+    assert!(registered());
+}

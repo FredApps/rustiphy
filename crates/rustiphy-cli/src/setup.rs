@@ -1,5 +1,6 @@
 //! `rustiphy setup`: registers the MCP server and installs the `rustiphy` skill for every AI
-//! agent on the machine. Existing configs are merged, never replaced.
+//! agent on the machine. Existing configs are merged, never replaced, and copied once to
+//! `<file>.rustiphy-bak` before their first change. `rustiphy disconnect` undoes it.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -14,6 +15,9 @@ const SKILL: &str = include_str!("../skill/SKILL.md");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Under the home directory; holds the version that last completed a setup.
 const MARKER: &str = ".rustiphy/setup_version";
+/// In the marker after `rustiphy disconnect`: a later version must not register itself again.
+const DISCONNECTED: &str = "disconnected";
+const OPT_OUT: &str = "set RUSTIPHY_NO_AUTO_SETUP=1 to turn automatic setup off";
 
 #[derive(Clone, Copy)]
 enum Format {
@@ -25,6 +29,25 @@ enum Format {
     Codex,
     /// `mcp.<name>` with a command array.
     OpenCode,
+}
+
+impl Format {
+    /// The table that holds the servers, and the entry written under it.
+    fn entry(self) -> (&'static str, Value) {
+        let args = json!(["mcp", "."]);
+        match self {
+            Self::McpServers => ("mcpServers", json!({ "command": NAME, "args": args })),
+            Self::Claude => (
+                "mcpServers",
+                json!({ "type": "stdio", "command": NAME, "args": args, "env": {} }),
+            ),
+            Self::Codex => ("mcp_servers", json!({ "command": NAME, "args": args })),
+            Self::OpenCode => (
+                "mcp",
+                json!({ "type": "local", "command": [NAME, "mcp", "."], "enabled": true }),
+            ),
+        }
+    }
 }
 
 struct Agent {
@@ -83,9 +106,34 @@ const AGENTS: &[Agent] = &[
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Change {
-    Written,
+    Created,
+    /// With the backup, when this change is the one that made it.
+    Updated(Option<PathBuf>),
     AlreadySet,
     NotInstalled,
+    Removed(Option<PathBuf>),
+    /// Registered by hand with another command: not ours to remove.
+    Custom,
+    NotSet,
+}
+
+impl Change {
+    fn describe(&self, dry_run: bool) -> String {
+        let backup = |b: &Option<PathBuf>| {
+            b.as_ref()
+                .map_or_else(String::new, |b| format!(" (backup: {})", b.display()))
+        };
+        match self {
+            Self::Created => "created".to_owned(),
+            Self::Updated(b) => format!("updated{}", backup(b)),
+            Self::AlreadySet => "already set".to_owned(),
+            Self::NotInstalled => "not installed".to_owned(),
+            Self::Removed(_) if dry_run => "would remove".to_owned(),
+            Self::Removed(b) => format!("removed{}", backup(b)),
+            Self::Custom => "kept: this entry is not the one rustiphy writes".to_owned(),
+            Self::NotSet => "nothing to remove".to_owned(),
+        }
+    }
 }
 
 pub struct Outcome {
@@ -93,6 +141,21 @@ pub struct Outcome {
     pub what: &'static str,
     pub path: PathBuf,
     pub result: Result<Change>,
+}
+
+impl Outcome {
+    fn line(&self, tag: &str, dry_run: bool) -> String {
+        let status = match &self.result {
+            Ok(change) => change.describe(dry_run),
+            Err(e) => format!("failed: {e:#}"),
+        };
+        format!(
+            "[{tag}] {:<12} {:<6} {}  {status}",
+            self.agent,
+            self.what,
+            self.path.display()
+        )
+    }
 }
 
 /// Configures every known agent under `home`. A file that fails is reported and left as it was.
@@ -126,21 +189,38 @@ pub fn configure(home: &Path) -> Vec<Outcome> {
             let path = under(home, file);
             let result = match format {
                 Format::Codex => register_toml(&path),
-                Format::OpenCode => register_json(
-                    &path,
-                    "mcp",
-                    json!({ "type": "local", "command": [NAME, "mcp", "."], "enabled": true }),
-                ),
-                Format::Claude => register_json(
-                    &path,
-                    "mcpServers",
-                    json!({ "type": "stdio", "command": NAME, "args": ["mcp", "."], "env": {} }),
-                ),
-                Format::McpServers => register_json(
-                    &path,
-                    "mcpServers",
-                    json!({ "command": NAME, "args": ["mcp", "."] }),
-                ),
+                _ => register_json(&path, format),
+            };
+            out.push(Outcome {
+                agent: agent.name,
+                what: "mcp",
+                path,
+                result,
+            });
+        }
+    }
+    out
+}
+
+/// Takes out of the files under `home` what [`configure`] put there, and nothing else.
+pub fn remove(home: &Path, dry_run: bool) -> Vec<Outcome> {
+    let mut out = Vec::new();
+    for agent in AGENTS {
+        if let Some(dir) = agent.skills {
+            let path = under(home, dir).join(NAME).join("SKILL.md");
+            let result = remove_skill(&path, dry_run);
+            out.push(Outcome {
+                agent: agent.name,
+                what: "skill",
+                path,
+                result,
+            });
+        }
+        for &(file, format) in agent.configs {
+            let path = under(home, file);
+            let result = match format {
+                Format::Codex => unregister_toml(&path, dry_run),
+                _ => unregister_json(&path, format, dry_run),
             };
             out.push(Outcome {
                 agent: agent.name,
@@ -156,48 +236,68 @@ pub fn configure(home: &Path) -> Vec<Outcome> {
 /// `rustiphy setup`.
 pub fn run() -> Result<()> {
     let home = home()?;
-    let outcomes = configure(&home);
-    let mut failed = 0;
-    for o in &outcomes {
-        let status = match &o.result {
-            Ok(Change::Written) => "configured".to_owned(),
-            Ok(Change::AlreadySet) => "already set".to_owned(),
-            Ok(Change::NotInstalled) => "not installed".to_owned(),
-            Err(e) => {
-                failed += 1;
-                format!("failed: {e:#}")
-            }
-        };
-        println!(
-            "[setup] {:<12} {:<6} {}  {}",
-            o.agent,
-            o.what,
-            o.path.display(),
-            status
-        );
-    }
-    if failed > 0 {
-        bail!("{failed} agent files could not be updated; they were left untouched");
-    }
-    write_marker(&home)?;
+    report(&configure(&home), "setup", false)?;
+    write_marker(&home, VERSION)?;
     println!("[setup] done; restart running agents to load the rustiphy MCP server");
+    println!("[setup] undo with `rustiphy disconnect`; {OPT_OUT}");
     Ok(())
 }
 
-/// First launch of a new version: configures agents without printing anything, since stdout may
-/// be an MCP stdio channel. Disabled with `RUSTIPHY_NO_AUTO_SETUP=1`.
+/// `rustiphy disconnect`.
+pub fn disconnect(dry_run: bool) -> Result<()> {
+    let home = home()?;
+    // Before the files: a partial failure must not let the next version register again.
+    if !dry_run {
+        write_marker(&home, DISCONNECTED)?;
+    }
+    report(&remove(&home, dry_run), "disconnect", dry_run)?;
+    if dry_run {
+        println!("[disconnect] dry run, nothing was changed");
+        return Ok(());
+    }
+    println!("[disconnect] done; restart running agents. Backups and `.rustiphy` indexes are kept");
+    println!(
+        "[disconnect] automatic setup stays off until `rustiphy setup`; remove the binary with `cargo uninstall rustiphy`"
+    );
+    Ok(())
+}
+
+fn report(outcomes: &[Outcome], tag: &str, dry_run: bool) -> Result<()> {
+    for o in outcomes {
+        println!("{}", o.line(tag, dry_run));
+    }
+    let failed = outcomes.iter().filter(|o| o.result.is_err()).count();
+    if failed > 0 {
+        bail!("{failed} agent files could not be updated; they were left untouched");
+    }
+    Ok(())
+}
+
+/// First launch of a new version: configures agents and names every file it touched, on stderr
+/// since stdout may be an MCP stdio channel. Disabled with `RUSTIPHY_NO_AUTO_SETUP=1`.
 pub fn auto() {
     if std::env::var_os("RUSTIPHY_NO_AUTO_SETUP").is_some_and(|v| v == "1") {
         return;
     }
     let Ok(home) = home() else { return };
     let current = fs::read_to_string(under(&home, MARKER)).unwrap_or_default();
-    if current.trim() == VERSION {
+    if [VERSION, DISCONNECTED].contains(&current.trim()) {
         return;
     }
-    // A failed file is retried on the next launch; `rustiphy setup` shows why it fails.
-    if configure(&home).iter().all(|o| o.result.is_ok()) {
-        let _ = write_marker(&home);
+    let outcomes = configure(&home);
+    let mut quiet = true;
+    for o in &outcomes {
+        if !matches!(o.result, Ok(Change::AlreadySet | Change::NotInstalled)) {
+            eprintln!("{}", o.line("setup", false));
+            quiet = false;
+        }
+    }
+    if !quiet {
+        eprintln!("[setup] undo with `rustiphy disconnect`; {OPT_OUT}");
+    }
+    // A failed file is retried on the next launch.
+    if outcomes.iter().all(|o| o.result.is_ok()) {
+        let _ = write_marker(&home, VERSION);
     }
 }
 
@@ -214,19 +314,38 @@ fn under(home: &Path, rel: &str) -> PathBuf {
     rel.split('/').fold(home.to_owned(), |p, part| p.join(part))
 }
 
-fn write_marker(home: &Path) -> Result<()> {
-    write_atomic(&under(home, MARKER), VERSION)
+fn write_marker(home: &Path, state: &str) -> Result<()> {
+    write_atomic(&under(home, MARKER), state)
 }
 
 fn install_skill(path: &Path) -> Result<Change> {
     if fs::read_to_string(path).is_ok_and(|s| s == SKILL) {
         return Ok(Change::AlreadySet);
     }
-    write_atomic(path, SKILL)?;
-    Ok(Change::Written)
+    save(path, SKILL)
 }
 
-fn register_json(path: &Path, key: &str, entry: Value) -> Result<Change> {
+fn remove_skill(path: &Path, dry_run: bool) -> Result<Change> {
+    let text = match fs::read_to_string(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Change::NotSet),
+        text => text.context("cannot read")?,
+    };
+    if dry_run {
+        return Ok(Change::Removed(None));
+    }
+    // Another version wrote it, or the user edited it: only the second is worth a copy,
+    // and they look the same.
+    let kept = if text == SKILL { None } else { backup(path)? };
+    fs::remove_file(path).context("cannot delete")?;
+    if let Some(dir) = path.parent() {
+        // Fails when the folder holds anything else, which is then kept.
+        let _ = fs::remove_dir(dir);
+    }
+    Ok(Change::Removed(kept))
+}
+
+fn register_json(path: &Path, format: Format) -> Result<Change> {
+    let (key, entry) = format.entry();
     let text = read_existing(path)?;
     let mut root: Value = if text.trim().is_empty() {
         json!({})
@@ -245,8 +364,40 @@ fn register_json(path: &Path, key: &str, entry: Value) -> Result<Change> {
         return Ok(Change::AlreadySet);
     }
     servers.insert(NAME.to_owned(), entry);
-    write_atomic(path, &(serde_json::to_string_pretty(&root)? + "\n"))?;
-    Ok(Change::Written)
+    save(path, &(serde_json::to_string_pretty(&root)? + "\n"))
+}
+
+/// Same launch command as ours. Other keys do not matter: agents add their own settings to it.
+fn is_ours(found: &Value, entry: &Value) -> bool {
+    found.get("command") == entry.get("command") && found.get("args") == entry.get("args")
+}
+
+fn unregister_json(path: &Path, format: Format, dry_run: bool) -> Result<Change> {
+    let (key, entry) = format.entry();
+    let text = read_existing(path)?;
+    if text.trim().is_empty() {
+        return Ok(Change::NotSet);
+    }
+    let mut root: Value = serde_json::from_str(&text).context("not plain JSON")?;
+    let Some(servers) = root.get_mut(key).and_then(Value::as_object_mut) else {
+        return Ok(Change::NotSet);
+    };
+    match servers.get(NAME) {
+        None => return Ok(Change::NotSet),
+        Some(found) if !is_ours(found, &entry) => return Ok(Change::Custom),
+        Some(_) if dry_run => return Ok(Change::Removed(None)),
+        Some(_) => {}
+    }
+    // `remove` would move the last entry into the gap.
+    servers.shift_remove(NAME);
+    let table_is_empty = servers.is_empty();
+    let root = root.as_object_mut().context("top level is not an object")?;
+    if table_is_empty {
+        root.shift_remove(key);
+    }
+    let empty = root.is_empty();
+    let text = serde_json::to_string_pretty(&root)? + "\n";
+    save_or_delete(path, (!empty).then_some(&text))
 }
 
 fn register_toml(path: &Path) -> Result<Change> {
@@ -268,8 +419,32 @@ fn register_toml(path: &Path) -> Result<Change> {
     entry["command"] = value(NAME);
     entry["args"] = value(Array::from_iter(["mcp", "."]));
     servers.insert(NAME, Item::Table(entry));
-    write_atomic(path, &doc.to_string())?;
-    Ok(Change::Written)
+    save(path, &doc.to_string())
+}
+
+fn unregister_toml(path: &Path, dry_run: bool) -> Result<Change> {
+    let mut doc: DocumentMut = read_existing(path)?.parse().context("not valid TOML")?;
+    let Some(servers) = doc.get_mut("mcp_servers").and_then(Item::as_table_like_mut) else {
+        return Ok(Change::NotSet);
+    };
+    let Some(found) = servers.get(NAME) else {
+        return Ok(Change::NotSet);
+    };
+    let command = found.get("command").and_then(Item::as_str);
+    let args = found.get("args").and_then(Item::as_array);
+    let same_args = args.is_some_and(|a| a.iter().map(|v| v.as_str()).eq([Some("mcp"), Some(".")]));
+    if command != Some(NAME) || !same_args {
+        return Ok(Change::Custom);
+    }
+    if dry_run {
+        return Ok(Change::Removed(None));
+    }
+    servers.remove(NAME);
+    if servers.is_empty() {
+        doc.remove("mcp_servers");
+    }
+    let text = doc.to_string();
+    save_or_delete(path, (!text.trim().is_empty()).then_some(&text))
 }
 
 fn read_existing(path: &Path) -> Result<String> {
@@ -278,6 +453,47 @@ fn read_existing(path: &Path) -> Result<String> {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(e).context("cannot read"),
     }
+}
+
+/// Writes `text`, after a backup when the file already exists.
+fn save(path: &Path, text: &str) -> Result<Change> {
+    let existed = path.exists();
+    let kept = backup(path)?;
+    write_atomic(path, text)?;
+    Ok(if existed {
+        Change::Updated(kept)
+    } else {
+        Change::Created
+    })
+}
+
+/// `None` when nothing but our entry was in the file.
+fn save_or_delete(path: &Path, text: Option<&String>) -> Result<Change> {
+    let kept = backup(path)?;
+    match text {
+        Some(text) => write_atomic(path, text)?,
+        None => fs::remove_file(path).context("cannot delete")?,
+    }
+    Ok(Change::Removed(kept))
+}
+
+/// Copies `path` to `<path>.rustiphy-bak`, once: later calls keep the first copy, the only one
+/// that predates rustiphy. Returns the copy when this call made it.
+fn backup(path: &Path) -> Result<Option<PathBuf>> {
+    let sibling = |suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let kept = sibling(".rustiphy-bak");
+    if !path.exists() || kept.exists() {
+        return Ok(None);
+    }
+    // Copy then rename: an interrupted copy must not pass for the backup.
+    let tmp = sibling(".rustiphy-bak-tmp");
+    fs::copy(path, &tmp).context("cannot back it up")?;
+    fs::rename(&tmp, &kept).context("cannot back it up")?;
+    Ok(Some(kept))
 }
 
 /// Write then rename, so an agent never reads a half-written config.
@@ -412,6 +628,117 @@ mod tests {
         );
         assert!(!home.path().join(".cursor").exists());
         assert!(!home.path().join(".gemini").exists());
+    }
+
+    fn bak(path: &Path) -> PathBuf {
+        PathBuf::from(format!("{}.rustiphy-bak", path.display()))
+    }
+
+    #[test]
+    fn backs_up_an_existing_file_once() {
+        let home = tempfile::tempdir().unwrap();
+        let claude = home.path().join(".claude.json");
+        let original = r#"{"mcpServers":{"other":{"command":"x"}}}"#;
+        fs::write(&claude, original).unwrap();
+
+        let all = configure(home.path());
+        assert_eq!(
+            outcome(&all, "Claude Code", "mcp").result.as_ref().unwrap(),
+            &Change::Updated(Some(bak(&claude)))
+        );
+        let codex = outcome(&all, "Codex CLI", "mcp");
+        assert_eq!(codex.result.as_ref().unwrap(), &Change::Created);
+        assert!(!bak(&codex.path).exists(), "nothing to back up");
+
+        // The user drops the entry, then setup runs again: the first backup stays.
+        fs::write(&claude, r#"{"later": true}"#).unwrap();
+        let all = configure(home.path());
+        assert_eq!(
+            outcome(&all, "Claude Code", "mcp").result.as_ref().unwrap(),
+            &Change::Updated(None)
+        );
+        assert_eq!(fs::read_to_string(bak(&claude)).unwrap(), original);
+    }
+
+    #[test]
+    fn remove_takes_out_only_what_configure_added() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let claude = h.join(".claude.json");
+        let before = r#"{"a": 1, "mcpServers": {"x": {"command": "x"}, "y": {}}, "b": 2, "c": 3}"#;
+        fs::write(&claude, before).unwrap();
+        fs::create_dir_all(h.join(".codex")).unwrap();
+        let codex = h.join(".codex/config.toml");
+        let toml = "# mine\nmodel = \"gpt\"\n\n[mcp_servers.other]\ncommand = \"x\" # keep\n";
+        fs::write(&codex, toml).unwrap();
+        fs::create_dir_all(h.join(".cursor")).unwrap();
+        configure(h);
+        // An agent stores its own settings in our entry, and the user adds a server after it.
+        let mut text = fs::read_to_string(&codex).unwrap();
+        text.push_str("\n[mcp_servers.rustiphy.tools.find_callers]\napproval_mode = \"approve\"\n");
+        let later = "\n# added later\n[mcp_servers.late]\ncommand = \"z\"\n";
+        text.push_str(later);
+        fs::write(&codex, text).unwrap();
+        let notes = h.join(".codex/skills/rustiphy/notes.md");
+        fs::write(&notes, "mine").unwrap();
+
+        let snapshot = || -> Vec<String> {
+            [&claude, &codex]
+                .map(|p| fs::read_to_string(p).unwrap())
+                .to_vec()
+        };
+        let connected = snapshot();
+        let dry = remove(h, true);
+        assert_eq!(snapshot(), connected, "a dry run writes nothing");
+        assert!(h.join(".agents/skills/rustiphy/SKILL.md").exists());
+        assert_eq!(
+            outcome(&dry, "Claude Code", "mcp").result.as_ref().unwrap(),
+            &Change::Removed(None)
+        );
+
+        assert!(remove(h, false).iter().all(|o| o.result.is_ok()));
+        let after = json_at(&claude);
+        assert_eq!(after, serde_json::from_str::<Value>(before).unwrap());
+        let keys: Vec<_> = after.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(keys, ["a", "mcpServers", "b", "c"], "key order kept");
+        assert_eq!(
+            fs::read_to_string(&codex).unwrap(),
+            format!("{toml}{later}")
+        );
+        for created in [
+            ".config/opencode/opencode.json",
+            ".cursor/mcp.json",
+            ".claude/skills/rustiphy",
+            ".agents/skills/rustiphy",
+        ] {
+            assert!(!h.join(created).exists(), "{created}");
+        }
+        assert_eq!(fs::read_to_string(&notes).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(bak(&claude)).unwrap(), before);
+
+        for o in remove(h, false) {
+            assert_eq!(o.result.unwrap(), Change::NotSet, "{}", o.path.display());
+        }
+    }
+
+    #[test]
+    fn remove_keeps_a_custom_entry_and_backs_up_an_edited_skill() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let custom = r#"{"mcpServers": {"rustiphy": {"command": "C:/bin/rustiphy.exe"}}}"#;
+        fs::write(h.join(".claude.json"), custom).unwrap();
+        configure(h);
+        let skill = h.join(".claude/skills/rustiphy/SKILL.md");
+        fs::write(&skill, "edited").unwrap();
+
+        let all = remove(h, false);
+        assert_eq!(
+            outcome(&all, "Claude Code", "mcp").result.as_ref().unwrap(),
+            &Change::Custom
+        );
+        assert_eq!(fs::read_to_string(h.join(".claude.json")).unwrap(), custom);
+        assert!(!skill.exists());
+        assert_eq!(fs::read_to_string(bak(&skill)).unwrap(), "edited");
     }
 
     #[test]

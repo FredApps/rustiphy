@@ -124,7 +124,15 @@ enum Command {
         path: PathBuf,
     },
     /// Register the MCP server and the rustiphy skill with every AI agent on this machine.
+    ///
+    /// Also done by the first launch of each version, unless RUSTIPHY_NO_AUTO_SETUP=1.
     Setup,
+    /// Remove what `setup` added to the AI agents on this machine, and keep automatic setup off.
+    Disconnect {
+        /// Show what would be removed, change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Args)]
@@ -178,7 +186,7 @@ fn main() -> Result<()> {
     let serves = matches!(command, Command::Serve { .. });
     // `cargo install` runs no post-install step: the first launch of a version does it.
     // A server has no agent to configure.
-    if !serves && !matches!(command, Command::Setup) {
+    if !serves && !matches!(command, Command::Setup | Command::Disconnect { .. }) {
         setup::auto();
     }
     let mut runtime = if serves {
@@ -223,6 +231,7 @@ async fn run(command: Command) -> Result<()> {
         Command::Bench { path } => bench::run(&path),
         Command::Languages { path } => languages::run(&path),
         Command::Setup => setup::run(),
+        Command::Disconnect { dry_run } => setup::disconnect(dry_run),
     }
 }
 
