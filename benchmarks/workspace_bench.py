@@ -178,4 +178,5 @@ def main() -> None:
           f"touched files | {result['all']} for every file")
 
 
-main()
+if __name__ == "__main__":
+    main()

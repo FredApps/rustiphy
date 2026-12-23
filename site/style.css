@@ -146,7 +146,7 @@ figure { position: relative; margin-top: 22px; }
 
 /* Boxes are 36px high and 8px apart, which is what the edges are drawn against. */
 .drawing {
-  display: grid; grid-template-columns: auto minmax(40px, 1fr) auto minmax(40px, 1fr) auto; align-items: center; padding: 50px 28px 22px;
+  position: relative; display: grid; grid-template-columns: auto minmax(40px, 1fr) auto minmax(40px, 1fr) auto; align-items: center; padding: 50px 28px 22px;
   background:
     linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 100% 20px,
     linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 20px 100%,
@@ -155,35 +155,53 @@ figure { position: relative; margin-top: 22px; }
 .side { position: relative; }
 .side h2 { position: absolute; bottom: calc(100% + 8px); font-size: 14px; line-height: 1.3; letter-spacing: 0; color: var(--muted); }
 .side ul { display: grid; gap: 8px; }
-.side li, .seed { position: relative; display: grid; align-content: center; padding-inline: 11px; border: 1px solid var(--seam); border-radius: var(--radius-node); background: var(--raised); line-height: 1.2; }
-.side li { height: 36px; border-top-color: rgb(255 255 255 / 28%); transition: border-color 140ms ease-out; }
-.side li:hover { border-color: var(--amber); }
+.side li { position: relative; height: 36px; }
+.drawing [data-sig] { position: relative; display: grid; align-content: center; padding-inline: 12px; border: 0; background: none; color: inherit; font: inherit; line-height: 1.2; text-align: left; cursor: pointer; }
+/* The plate of a box is a layer of its own, so that it can fade without its text. */
+.side button { isolation: isolate; width: 100%; height: 100%; }
+.side button::before { content: ""; position: absolute; inset: 0; z-index: -1; border: 1px solid var(--seam); border-top-color: rgb(255 255 255 / 28%); border-radius: var(--radius-node); background: var(--raised); transition: opacity 140ms ease-out; }
+/* With half of the gap on each side, a box is a 44px target. */
+.side button::after { content: ""; position: absolute; inset: -4px 0; }
+.side button.on::before { border-color: var(--amber); }
+.side [aria-pressed="true"]::before { box-shadow: 0 0 0 1px var(--amber); }
+.side button > * { transition: opacity 140ms ease-out; }
 .drawing code { font-size: 13px; line-height: 1.2; }
 .drawing li span, .seed span { font: 11px/1.2 var(--mono); color: var(--muted); }
 .core { position: relative; }
-.drawing .seed { gap: 3px; padding: 12px 20px; border: 2px solid var(--amber); background: var(--ground); }
+.drawing .seed { gap: 3px; padding: 12px 20px; border: 2px solid var(--amber); border-radius: var(--radius-node); background: var(--ground); }
+.seed[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--amber); }
 .drawing .seed code { font-size: 20px; font-weight: 650; color: var(--amber-text); }
-.edges { position: relative; height: 256px; }
+.edges { position: relative; height: 256px; pointer-events: none; }
 .edges svg { display: block; width: 100%; height: 100%; animation: trace 800ms cubic-bezier(0.16, 1, 0.3, 1); }
 .edges .down { display: none; }
 /* Edges brighten towards the seed. */
-.edges path { fill: none; stroke: #cfe2f7; vector-effect: non-scaling-stroke; stroke-width: 1.25; transition: stroke 140ms ease-out; }
+.edges path { fill: none; stroke: #cfe2f7; vector-effect: non-scaling-stroke; stroke-width: 1.25; transition: stroke-opacity 140ms ease-out; }
 .in .across { mask-image: linear-gradient(90deg, rgb(0 0 0 / 40%), #000); }
 .out .across { mask-image: linear-gradient(270deg, rgb(0 0 0 / 40%), #000); }
 .in .down { mask-image: linear-gradient(rgb(0 0 0 / 40%), #000); }
 .out .down { mask-image: linear-gradient(0deg, rgb(0 0 0 / 40%), #000); }
 .socket, .plumb, .pulse, .sheen { display: none; }
-/* Pointing at a box lights its own edge. */
-.drawing:has(.callers li:nth-child(1):hover) .in .across path:nth-child(1),
-.drawing:has(.callers li:nth-child(2):hover) .in .across path:nth-child(2),
-.drawing:has(.callers li:nth-child(3):hover) .in .across path:nth-child(3),
-.drawing:has(.callers li:nth-child(4):hover) .in .across path:nth-child(4),
-.drawing:has(.callees li:nth-child(1):hover) .out .across path:nth-child(1),
-.drawing:has(.callees li:nth-child(2):hover) .out .across path:nth-child(2),
-.drawing:has(.callees li:nth-child(3):hover) .out .across path:nth-child(3),
-.drawing:has(.callees li:nth-child(4):hover) .out .across path:nth-child(4),
-.drawing:has(.callees li:nth-child(5):hover) .out .across path:nth-child(5),
-.drawing:has(.callees li:nth-child(6):hover) .out .across path:nth-child(6) { stroke: var(--amber); }
+/* motion.js marks the path of the box under the pointer, or in focus: the rest steps back. */
+.lit .edges svg { mask-image: none; }
+.lit .edges path { stroke-opacity: 0.22; }
+.lit .edges path.on { stroke: var(--amber); stroke-opacity: 1; stroke-width: 2; }
+.lit .side button:not(.on)::before { opacity: 0.25; }
+.lit .side button:not(.on) > * { opacity: 0.82; }
+.pulse i { transition: opacity 140ms ease-out; }
+.lit .pulse i { opacity: 0; }
+/* The inspector fills the corner that the edges leave free, so opening it moves nothing. */
+.probe { position: absolute; grid-column: auto / 4; inset: auto 0 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; height: 60px; padding: 0 8px 0 28px; border: solid var(--seam); border-width: 1px 1px 0 0; border-radius: 0 var(--radius-node) 0 0; background: var(--well); }
+@media (scripting: none) {
+  .probe { display: none; }
+}
+.probe p { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; max-width: none; font: 11px/1.2 var(--mono); }
+.probe b { font-size: 13px; font-weight: 650; color: var(--amber-text); }
+.probe span { color: var(--muted); }
+.probe p code { flex: 1 0 100%; font: inherit; overflow-wrap: anywhere; }
+.probe :empty { display: none; }
+.probe button { min-height: 44px; padding-inline: 12px; border: 1px solid var(--edge); border-radius: var(--radius); background: none; color: var(--ink); font: 600 13px/1 var(--sans); cursor: pointer; }
+.probe p:has(code:empty) + button { display: none; }
+.probe button:hover { border-color: var(--ink); background: var(--raised); }
 @keyframes trace { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 
 .budget { border-radius: 0 0 8px 8px; padding: 10px 28px 18px; border-top: 1px solid var(--seam); background: var(--ground); }
@@ -207,6 +225,12 @@ figcaption { margin-top: 14px; font-size: 14px; color: var(--muted); }
 .flow { position: absolute; top: 34px; right: 100%; width: var(--gap); height: 2px; background: repeating-linear-gradient(90deg, var(--edge) 0 4px, transparent 4px 8px); }
 .flow::before { content: ""; position: absolute; inset: 0; background: var(--amber-text); transform-origin: 0 0; }
 .flow::after { content: ""; position: absolute; inset: -3px -4px; background: linear-gradient(var(--amber-text) 0 0) 0 / 8px 8px no-repeat, linear-gradient(var(--amber-text) 0 0) 100% / 8px 8px no-repeat; }
+/* A pulse runs along the finished link, then along the next one. */
+.flow svg { --spark: #ffc53d; display: none; position: absolute; top: 50%; left: 50%; z-index: 1; width: var(--gap); translate: -50% -50%; overflow: visible; }
+.flow path { fill: none; stroke: var(--spark); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 7 60; opacity: 0; }
+@media (prefers-color-scheme: dark) {
+  .flow svg { --spark: #ffe3a1; }
+}
 @media (hover: hover) and (min-width: 901px) {
   .panel:hover { translate: 0 -5px; border-top-color: var(--amber); }
 }
@@ -445,6 +469,10 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   .steps { --gap: 44px; grid-template-rows: none; row-gap: var(--gap); }
   .steps li, .panel { grid-row: auto; grid-template-rows: none; }
   .flow { inset: auto auto 100% 34px; width: 2px; height: var(--gap); background: repeating-linear-gradient(var(--edge) 0 4px, transparent 4px 8px); }
+  .probe { gap: 8px; }
+  .probe p { font-size: 10.5px; }
+  .probe button { padding-inline: 8px; }
+  .flow svg { rotate: 90deg; }
   .flow::after { inset: -4px -3px; background: linear-gradient(var(--amber-text) 0 0) 0 0 / 8px 8px no-repeat, linear-gradient(var(--amber-text) 0 0) 0 100% / 8px 8px no-repeat; }
   .capacity figure { border-radius: 0 0 8px 8px; }
   .sheet { grid-template-columns: repeat(3, 1fr); }
@@ -455,6 +483,11 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   .terms div:nth-child(3) { border-left: 0; }
   .terms div:nth-child(n + 3) { border-top: 1px solid var(--seam); }
   .questions { grid-area: auto; }
+}
+@media (min-width: 721px) and (max-width: 900px) {
+  /* The longest signature has to fit in three lines. */
+  .probe { right: -24px; }
+  .probe p code { word-break: break-all; }
 }
 @media (max-width: 720px) {
   /* Two rows; only the links stay on screen, unless focus is in the header. */
@@ -477,12 +510,19 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
 
   /* The graph reads top to bottom. */
   .titlebar { padding-inline: 12px; font-size: 11px; }
-  .drawing { grid-template-columns: minmax(0, 1fr); padding: 34px 12px 12px; }
+  .drawing { grid-template: repeat(5, auto) / minmax(0, 1fr); padding: 34px 12px 12px; }
   .callees h2 { bottom: calc(100% + 4px); }
-  .side ul { display: flex; flex-wrap: wrap; gap: 6px; }
-  .side li { flex: 1 1 36%; padding-inline: 7px; }
+  .side ul { display: flex; flex-wrap: wrap; gap: 8px 6px; }
+  .side li { flex: 1 1 36%; }
+  .drawing .side button { padding-inline: 8px; }
   .side li code { font-size: 11.5px; }
-  .edges { height: 28px; }
+  /* No corner is free here: the inspector takes the place of the other side while it is open. */
+  .probe { grid-column: auto; inset: 0 12px auto auto; height: 34px; padding: 0; border: 0; background: none; }
+  .probe span { font-family: var(--sans); }
+  [data-pin]:not([data-pin=""]) .probe { grid-area: 5 / 1 / 6 / 2; inset: 0; align-items: start; height: auto; padding: 7px; border: 1px solid var(--edge); border-radius: var(--radius-node); background: var(--well); }
+  [data-pin="Callee"] .probe.probe { grid-row: 1 / 2; top: -26px; }
+  [data-pin="Callee"] .callers, :is([data-pin="Caller"], [data-pin="Target"]) .callees ul { visibility: hidden; }
+  .edges { height: 25px; }
   .edges .across { display: none; }
   .edges .down { display: block; }
   .core { justify-self: center; }
@@ -515,8 +555,8 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   .facts li:nth-child(3) { border-left: 0; }
   .facts li:nth-child(n + 3) { border-top: 1px solid var(--seam); }
   .hero { --above: calc(396px + 2 * var(--h1)); }
-  .side li { padding-inline: 5px; }
-  .drawing .side li > * { font-size: 10px; }
+  .drawing .side button { padding-inline: 6px; }
+  .drawing .side button > * { font-size: 10px; }
   .budget p { font-size: 10.5px; }
   .budget strong { font-size: 15px; }
 }
@@ -565,6 +605,7 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
 @keyframes note { from, 72% { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes rise { from { opacity: 0.15; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 @keyframes extrude { from, 45% { opacity: 0; } }
+@keyframes spark { from { opacity: 0; stroke-dashoffset: 7; } 4%, 24% { opacity: 1; } 28%, to { opacity: 0; stroke-dashoffset: -40; } }
 @keyframes run { from { opacity: 0; transform: none; } 4%, 30% { opacity: 1; } 36%, to { opacity: 0; transform: var(--along); } }
 @keyframes bend { 36%, to { transform: var(--across); } }
 
@@ -598,7 +639,7 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   .sheen::before { inset: 0 auto 0 0; width: 34%; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 8%), transparent); }
 
   /* How the seed hangs over its socket. */
-  .side li::before { inset: -1px; border: 1px dashed rgb(207 226 247 / 45%); border-radius: inherit; }
+  .side li::before { inset: 0; border-radius: var(--radius-node); border: 1px dashed rgb(207 226 247 / 45%); }
   .socket, .plumb { display: block; position: absolute; pointer-events: none; }
   .socket { inset: 0; border: 1px dashed rgb(242 193 78 / 75%); border-radius: var(--radius-node); }
   .socket::before { inset: -12px; background: radial-gradient(closest-side, rgb(2 9 19 / 85%) 30%, rgb(242 193 78 / 14%) 70%, transparent); }
@@ -610,6 +651,10 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   /* A read travels from a caller to the seed. The easing of bend is the exact curve of the edge. */
   .pulse { --along: translateX(100%); --across: translateY(66px); display: block; position: absolute; inset: 0; animation: run 4.2s linear infinite; }
   .pulse i { position: absolute; left: -3px; top: 59px; width: 6px; height: 6px; border-radius: 3px; background: #ffe3a1; box-shadow: 0 0 8px 2px rgb(242 193 78 / 60%); animation: bend 4.2s infinite; animation-timing-function: cubic-bezier(0.5, 0, 0.5, 1); }
+
+  .flow svg { display: block; }
+  .flow path { animation: spark 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+  .steps li:nth-child(3) .flow path { animation-delay: 0.9s; }
 
   .fade { --a: 140; --b: 64; transform-origin: 50% 100%; }
   .tag.fade { --a: 94; }
@@ -639,7 +684,7 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   .panel::before { animation: edge; }
   .number::before { animation: rim; }
   .flow::before { animation: link; }
-  .flow::after { animation: plug; }
+  .flow::after, .flow svg { animation: plug; }
   .scale .rail i { animation: measure; }
   /* Closed, the layers touch: --shut is the sum of the gaps under each one. */
   .iso g { --shut: 0px; animation: open; }
@@ -654,7 +699,7 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
   .depth { animation: extrude; }
   .split .window { animation: face; }
   .track .window, .seed, .side li, .side h2, .side li::before, .edges, .plumb, .socket, .window::before, .window::after, .sheen::before,
-  .fade, .panel, .panel::before, .number::before, .flow::before, .flow::after, .scale .rail i, .iso g, .iso .slice, .iso .cad, .wordmark, .depth, .split .window {
+  .fade, .panel, .panel::before, .number::before, .flow::before, .flow::after, .flow svg, .scale .rail i, .iso g, .iso .slice, .iso .cad, .wordmark, .depth, .split .window {
     animation-duration: 1s; animation-timing-function: linear; animation-fill-mode: both;
     animation-delay: var(--at); animation-play-state: var(--state);
     animation-timeline: var(--line); animation-range: var(--from) var(--to);
@@ -680,7 +725,7 @@ footer h2 { font-size: 15px; line-height: 1.4; letter-spacing: 0; color: var(--i
     --high: 472px; --bar: 45px; --node: 22px; --apex: 78px;
     --tilt: 13deg; --turn: -2deg; --drop: 10px; --slab: 2px, 8px;
     --fit: clamp(0.5, tan(atan2(100svh - var(--above), 530px)), 0.93);
-    --angle: atan2(var(--apex) - var(--node), 28px);
+    --angle: atan2(var(--apex) - var(--node), 25px);
   }
   .in { --climb: rotateX(var(--angle)) scaleY(calc(1 / cos(var(--angle)))); transform-origin: 50% 0; }
   .out { --climb: rotateX(calc(var(--angle) * -1)) scaleY(calc(1 / cos(var(--angle)))); transform-origin: 50% 100%; }

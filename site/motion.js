@@ -1,4 +1,4 @@
-// The two controls of the page, and its scroll scenes where CSS has no scroll timelines.
+// The controls of the page, and its scroll scenes where CSS has no scroll timelines.
 // Nothing here makes a request or stores anything.
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -43,6 +43,53 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
       seen.disconnect();
     }, { threshold: 0.4 }).observe(blocks);
   }
+}
+
+// Call graph: pointer or focus lights the path of a box, a click opens the inspector.
+{
+  const graph = document.querySelector('.drawing');
+  const seed = graph.querySelector('.seed');
+  const boxes = [...graph.querySelectorAll('li button')];
+  const paths = [...graph.querySelectorAll('.across path')];
+  const lanes = [...graph.querySelectorAll('.down path')];
+  const probe = graph.querySelector('.probe');
+  const fields = [...probe.firstElementChild.children];
+  const hint = fields.map((el) => el.textContent);
+  const all = [seed, ...boxes];
+  let pinned;
+
+  const light = (box = graph.querySelector('[data-sig]:focus-visible') || pinned) => {
+    const at = boxes.indexOf(box);
+    // On a phone, each column shares a path.
+    const lane = at < 4 ? at % 2 : 2 + at % 2;
+    const mark = (el, on) => el.classList.toggle('on', on || box === seed);
+    graph.classList.toggle('lit', !!box);
+    for (const set of [boxes, paths]) set.forEach((el, i) => mark(el, i === at));
+    lanes.forEach((el, i) => mark(el, i === lane));
+  };
+  const pin = (box) => {
+    const role = box === seed ? 'Target' : boxes.indexOf(box) < 4 ? 'Caller' : 'Callee';
+    pinned = box;
+    graph.dataset.pin = box ? role : '';
+    const text = box ? [box.firstChild.textContent, `${role} \u00b7 ${box.lastChild.textContent}`, box.dataset.sig] : hint;
+    fields.forEach((el, i) => { el.textContent = text[i]; });
+    all.forEach((el) => el.setAttribute('aria-pressed', el === box));
+    light();
+  };
+
+  for (const el of all) {
+    el.addEventListener('click', () => pin(el === pinned ? undefined : el));
+    el.addEventListener('pointerenter', (e) => e.pointerType !== 'touch' && light(el));
+    el.addEventListener('pointerleave', () => light());
+  }
+  graph.addEventListener('focusin', () => light());
+  graph.addEventListener('focusout', () => light());
+  probe.lastElementChild.addEventListener('click', () => {
+    pinned.focus({ preventScroll: true });
+    pin();
+  });
+  // A tap outside resets. A scroll never sends pointerup.
+  document.addEventListener('pointerup', (e) => { if (pinned && !e.target.closest('.probe, [data-sig]')) pin(); });
 }
 
 // Copy the commands. The prompt signs are drawn by CSS, so they are not part of the text.
