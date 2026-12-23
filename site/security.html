@@ -17,7 +17,7 @@
 <meta property="og:description" content="What the hosted rustiphy server stores, what it protects, what its operator can see, and how to leave with your graph on your own server.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=d7529493">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2a0b5ea0">
-<link rel="stylesheet" href="style.css?v=0767670b">
+<link rel="stylesheet" href="style.css?v=9b400ba0">
 </head>
 <body class="page">
 <a class="skip" href="#main">Skip to content</a>
@@ -80,10 +80,10 @@
       <div class="head"><h2>Who runs it</h2><p>Where the hosted server runs, and how to reach us.</p></div>
       <dl class="record">
         <div><dt>Seller and billing</dt><dd>Private pilot (free, no billing active yet). Legal and billing entity details will be published before paid plans open.</dd></div>
-        <div><dt>Hosting provider</dt><dd>Self-hosted personal server (homelab, no third-party cloud host)</dd></div>
+        <div><dt>Hosting provider</dt><dd>Self-hosted personal server (homelab, no third-party cloud host). HTTPS traffic passes through Cloudflare Tunnel before it reaches the server, so Cloudflare can read it in transit.</dd></div>
         <div><dt>Country of the data</dt><dd>France</dd></div>
         <div><dt>Disk encryption</dt><dd>No full-disk encryption configured (LUKS not enabled); services run isolated inside containers with no direct public server access.</dd></div>
-        <div><dt>Backup retention</dt><dd>1 year</dd></div>
+        <div><dt>Backup retention</dt><dd>No scheduled backup yet</dd></div>
         <div><dt>Report a vulnerability</dt><dd><a href="mailto:contact@rustiphy.xyz?subject=rustiphy%20security">contact@rustiphy.xyz</a>. Not in a public issue.</dd></div>
       </dl>
     </div>

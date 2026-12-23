@@ -110,6 +110,8 @@ section > .wrap { padding-block: clamp(64px, 8vw, 96px); }
 .top .wrap { display: flex; align-items: center; gap: 24px; min-height: 60px; }
 .top nav { display: flex; gap: 4px; margin-left: auto; }
 .top nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding-inline: 10px; font-size: 15px; color: var(--muted); text-decoration: none; transition: color 140ms ease-out; }
+/* The bar is slightly see-through: keep 4.5:1 when a dark block scrolls under it. */
+@media (prefers-color-scheme: light) { .top nav a { color: color-mix(in srgb, var(--muted) 80%, var(--ink)); } }
 @media (hover: hover) and (pointer: fine) {
   .top nav a:hover { color: var(--ink); }
 }
