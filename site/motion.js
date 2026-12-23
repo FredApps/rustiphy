@@ -1,6 +1,17 @@
 // The controls of the page, and its scroll scenes where CSS has no scroll timelines.
 // Nothing here makes a request or stores anything.
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Escape closes whatever is pinned.
+const onEscape = (close) => addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+// For buttons that are drawings or text.
+const onPress = (el, run) => {
+  el.addEventListener('click', run);
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    run();
+  });
+};
 
 // Hosted limits: tabs with roving focus. style.css lights the blocks from data-plan.
 {
@@ -33,6 +44,18 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
       tabs[to].focus();
     });
   });
+
+  // Pointing at a block names its plans. The first block is drawn last.
+  const cells = [...blocks.querySelectorAll('g[class]')];
+  const notes = [...panel.querySelectorAll('figcaption p')].map((p) => p.lastChild);
+  const usual = notes.map((note) => note.data);
+  const tell = (text) => notes.forEach((note, i) => { note.data = text || usual[i]; });
+  blocks.addEventListener('pointerover', (e) => {
+    const n = 30 - cells.indexOf(e.target.closest('g[class]'));
+    if (e.pointerType === 'touch') return;
+    tell(n < 31 && ` Block ${n} / 30: ${n > 10 ? 'team only' : `included in ${n > 1 ? '' : 'free, '}pro and team`}`);
+  });
+  blocks.addEventListener('pointerleave', () => tell());
 
   // The blocks light up when they come into view.
   if (!still && 'IntersectionObserver' in window) {
@@ -84,38 +107,113 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   graph.addEventListener('focusin', () => light());
   graph.addEventListener('focusout', () => light());
-  probe.lastElementChild.addEventListener('click', () => {
+  const reset = () => {
     pinned.focus({ preventScroll: true });
     pin();
-  });
+  };
+  probe.lastElementChild.addEventListener('click', reset);
+  onEscape(() => pinned && (graph.contains(document.activeElement) ? reset() : pin()));
   // A tap outside resets. A scroll never sends pointerup.
   document.addEventListener('pointerup', (e) => { if (pinned && !e.target.closest('.probe, [data-sig]')) pin(); });
 }
 
-// Copy the commands. The prompt signs are drawn by CSS, so they are not part of the text.
+// Stack of files: a click pins a layer and reads its label.
+{
+  const layers = [...document.querySelectorAll('.iso .hit')];
+  const pick = document.querySelector('.pick');
+  const [name, fact] = pick.firstElementChild.children;
+  const [, next, reset] = pick.children;
+  let at = -1;
+  const pin = (i) => {
+    at = i;
+    layers.forEach((el, n) => el.setAttribute('aria-pressed', n === i));
+    const [file, size] = i < 0 ? ['', ''] : layers[i].getAttribute('aria-label').split(', ');
+    const times = parseInt(size.replace(',', '')) / 504;
+    name.textContent = file;
+    fact.textContent = size && `${size}, ${times === 1 ? '1.8% of the 6 whole files' : `~${times.toFixed(1)}x larger than the enqueue slice`}`;
+  };
+  const close = () => {
+    if (at < 0) return;
+    if (pick.contains(document.activeElement)) layers[at].focus({ preventScroll: true });
+    pin(-1);
+  };
+  layers.forEach((el, i) => onPress(el, () => pin(i === at ? -1 : i)));
+  // Some layers are thinner than a finger.
+  next.addEventListener('click', () => pin((at + 1) % layers.length));
+  reset.addEventListener('click', close);
+  onEscape(close);
+}
+
+// Benchmark cards: one proof open at a time.
+{
+  const cards = [...document.querySelectorAll('.repo button')];
+  const open = (card) => cards.forEach((el) => {
+    el.setAttribute('aria-expanded', el === card && el.getAttribute('aria-expanded') === 'false');
+  });
+  cards.forEach((el) => el.addEventListener('click', () => open(el)));
+  onEscape(open);
+}
+
+// FAQ: style.css animates the row of the answer. A closing answer stays open until its row is flat.
+for (const box of document.querySelectorAll('details')) {
+  const [head, answer] = box.children;
+  head.addEventListener('click', (e) => {
+    e.preventDefault();
+    const shut = box.open && !box.classList.contains('shut');
+    if (!box.open) {
+      box.classList.add('shut');
+      box.open = true;
+      // Start from the flat row, not from a transition towards it.
+      box.getAnimations({ subtree: true }).forEach((a) => a.finish());
+    }
+    box.classList.toggle('shut', shut);
+    // Another click cancels the animation, and this promise.
+    Promise.all(answer.getAnimations().map((a) => a.finished)).then(() => {
+      if (!box.classList.contains('shut')) return;
+      box.open = false;
+      box.classList.remove('shut');
+    }, () => {});
+  });
+}
+
+// Copy all the commands, or one. Prompts and roles are drawn by CSS, never copied.
 {
   const button = document.querySelector('.copy');
   const status = document.querySelector('.spoken');
   const code = document.querySelector('.shell code');
   let timer;
-  const say = (label, spoken) => {
-    button.textContent = label;
-    button.classList.toggle('done', label !== 'Copy');
-    status.textContent = spoken;
-  };
-  button.hidden = false;
-  button.addEventListener('click', async () => {
-    clearTimeout(timer);
+  let clear = () => {};
+  const copy = async (el, what, show) => {
+    let word = 'copied';
     try {
-      await navigator.clipboard.writeText(code.textContent);
-      say('Copied', 'Commands copied');
+      await navigator.clipboard.writeText(el.textContent);
     } catch {
       // No clipboard access: leave the text selected for a manual copy.
-      getSelection().selectAllChildren(code);
-      say('Selected', 'Commands selected, copy them with your keyboard');
+      getSelection().selectAllChildren(el);
+      word = 'selected';
     }
-    timer = setTimeout(say, 2000, 'Copy', '');
-  });
+    clearTimeout(timer);
+    clear();
+    clear = () => { show(''); status.textContent = ''; };
+    show(word);
+    status.textContent = word === 'copied' ? `${what} copied` : `${what} selected, copy with your keyboard`;
+    timer = setTimeout(clear, 1600);
+  };
+  button.hidden = false;
+  button.addEventListener('click', () => copy(code, 'Commands', (word) => {
+    button.textContent = word ? word[0].toUpperCase() + word.slice(1) : 'Copy';
+    button.classList.toggle('done', word);
+  }));
+  for (const line of code.children) {
+    line.role = 'button';
+    line.tabIndex = 0;
+    line.title = 'Copy this command';
+    onPress(line, (e) => {
+      // The end of a manual selection is not a click.
+      if (e && !getSelection().isCollapsed) return;
+      copy(line, 'Command', (word) => { word ? line.dataset.done = word : delete line.dataset.done; });
+    });
+  }
 }
 
 // Scroll scenes: reads the layout and writes --p, the progress of each scene.
@@ -135,7 +233,7 @@ if (!still && !CSS.supports('animation-timeline', 'view()')) {
       const style = getComputedStyle(el);
       const a = +style.getPropertyValue('--a');
       const b = +style.getPropertyValue('--b');
-      return el.matches('.fade') ? [a, a - b] : [(100 - a) * vh, (b - a) * vh];
+      return el.matches('.fade') ? [a, a - b] : [(100 - a) * vh, (b - a) * vh + (+style.getPropertyValue('--k') && el.offsetHeight)];
     });
   };
   const draw = () => {

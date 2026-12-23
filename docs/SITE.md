@@ -2,9 +2,19 @@
 
 `site/` is the page of `rustiphy.xyz`: `index.html`, `style.css`, `motion.js`, the search and sharing files listed in `Search and AI`, and `_headers` (response headers, for Cloudflare Pages; `site-docker/nginx.conf` repeats them, so change both together). No build step, no external resource. Preview it by opening `site/index.html`.
 
-The scroll scenes (hero, `Three steps`, `Scale`, `Local CLI`, footer wordmark) are CSS keyframes on scroll timelines. `motion.js` (5,981 bytes, no dependency; keep it under 6 KB) does four things: the plan tabs of `Pricing`, the `Copy` button of `Local CLI`, the call graph of the hero, and the progress of the scenes, `--p`, in browsers without `animation-timeline`. It makes no request and stores nothing. With reduced motion, or without the script, the page rests in its final flat state.
+The scroll scenes (hero, `Three steps`, `Scale`, `Local CLI`, footer wordmark) are CSS keyframes on scroll timelines. `motion.js` (10,124 bytes, no dependency; keep it under 10,240) holds the plan tabs and the block captions of `Pricing`, the call graph of the hero, the stack and the cards of `Constant context`, the FAQ, the copy buttons of `Local CLI`, and the progress of the scenes, `--p`, in browsers without `animation-timeline`. It makes no request and stores nothing. With reduced motion, or without the script, the page rests in its final flat state.
 
-In the hero graph, pointing at a box or focusing it lights its path to `enqueue`, and a click opens it in the inspector (name, role, file and line, signature). The signatures are in the `data-sig` attributes of `site/index.html`, copied from `rustiphy query enqueue --depth 1 --budget 900`: when that answer changes, update the boxes, the signatures and the gauge together. `start_sync` ends with `(S...` because the answer cuts it there: its `data-cut` attribute makes `style.css` add `truncated by query output`. Up to 720px, the inspector takes the place of the opposite list, so the window never grows. The pulse between the panels of `Three steps` is CSS only, and it is off with reduced motion.
+The scroll writes `transform`; the pointer, the keyboard and clicks write `translate`, or act on an inner layer. Keep them apart, or they fight. Every hover rule sits in `@media (hover: hover) and (pointer: fine)`, so nothing sticks after a tap. `Escape` closes whatever is pinned or open, except the FAQ.
+
+In the hero graph, pointing at a box or focusing it lights its path to `enqueue`, and a click opens it in the inspector (name, role, file and line, signature). The signatures are in the `data-sig` attributes of `site/index.html`, copied from `rustiphy query enqueue --depth 1 --budget 900`: when that answer changes, update the boxes, the signatures and the gauge together. `start_sync` ends with `(S...` because the answer cuts it there: its `data-cut` attribute makes `style.css` add `truncated by query output`. Up to 720px, the inspector takes the place of the opposite list, so the window never grows.
+
+The sections, one by one:
+
+- `Three steps` is one scene, `.pipeline`, read from 0 to 1. A panel lights up at `--go`, when the amber link reaches it, and `--t0` and `--t1` give the part of the scene each element takes. Side by side, the scene runs while the top of the row crosses 16 to 60% of the window height. Stacked, up to 900px, it lasts as long as the pipeline is tall (`--k: 1`). The links belong to the row, not to the panels, so they stay joined. A pulse, off with reduced motion, runs along them at the end.
+- `Constant context`: a click on a layer of the stack pins it and shows its file, its tokens and their ratio to the slice of 504 tokens. The names and tokens are in the `aria-label` of each `.hit`; the ratio is computed. `Next` reaches the layers that are thinner than a finger. A click on a card opens its proof, one at a time: tokens, build times, files and method, from the benchmark below.
+- `Pricing`: pointing at a block names the plans that include it, pointing at another tab outlines the blocks it would light or put out, and the `Repositories` row makes the lit blocks rise. Only a click changes the plan. The caption relies on the order of the blocks: the last one drawn is block 1.
+- `Local CLI`: `Copy` takes the four commands, a click or `Enter` on a line takes that one. The prompts, the roles (`data-role`) and the word `copied` are drawn by CSS, so they are never copied.
+- `FAQ`: native `details`. The script sets `.shut`, CSS animates the row of `.answer`, and `open` is removed once the row is flat, so it works the same in every browser.
 
 The three isometric drawings (the stack in `Scale`, the blocks in `Pricing`, the footer wordmark) are inline SVG in one 30 degree projection. In `Pricing`, one block is one hosted repository: 1 for free, 10 for pro, 30 for team. Redraw them if the limits change.
 
@@ -14,7 +24,7 @@ The bars of `Constant context` come from `uv run benchmarks/overview_bench.py` (
 
 On mistral.rs, graphify counts 1,699 files and rustiphy 1,647. They share 1,638. graphify adds 61 (58 JSON, TOML and YAML files, 2 minified bundles, 1 `.d.ts`), rustiphy adds 9 (4 Dockerfiles, 1 Makefile, 3 HTML pages, 1 `.pyi`).
 
-When a figure changes, change it everywhere: the bars and widths (`style.css`), the `Side by side` table and the notes of `index.html`, `llms.txt`, `README.md`, `docs/assets/slice-dark.svg` and `docs/assets/slice-light.svg`.
+When a figure changes, change it everywhere: the bars and widths (`style.css`), the proofs under the cards, the `Side by side` table and the notes of `index.html`, `llms.txt`, `README.md`, `docs/assets/slice-dark.svg` and `docs/assets/slice-light.svg`.
 
 The table in `Side by side` and the list under it name other products. Every fact was checked on their own sites in December 2026: check them again, and change the date, before editing a line. Leave out what cannot be verified.
 
@@ -49,7 +59,7 @@ ssh kiwwy@100.81.57.39 'cd rustiphy-site && docker compose -f site-docker/compos
 
 A new file in `site/` must also be added to `site-docker/Dockerfile` and `site-docker/Dockerfile.dockerignore`, or it is not published.
 
-Cloudflare keeps `style.css`, `motion.js` and the images for up to 4 hours. When one of them changes, also change its `?v=` value in `site/index.html` (the first 8 characters of its SHA-256; `og-image.png` appears twice), or visitors get the new page with the old files. Current values: `style.css?v=a9cc9ae9`, `motion.js?v=79b60a6e`, `og-image.png?v=e561dcca`, `favicon.svg?v=d7529493` and `apple-touch-icon.png?v=2a0b5ea0`.
+Cloudflare keeps `style.css`, `motion.js` and the images for up to 4 hours. When one of them changes, also change its `?v=` value in `site/index.html` (the first 8 characters of its SHA-256; `og-image.png` appears twice), or visitors get the new page with the old files. Current values: `style.css?v=955c35d5`, `motion.js?v=fe0c4cf5`, `og-image.png?v=e561dcca`, `favicon.svg?v=d7529493` and `apple-touch-icon.png?v=2a0b5ea0`.
 
 ## Early access
 

@@ -28,8 +28,8 @@
 <meta name="twitter:image:alt" content="rustiphy. One live code graph. Every repo, every agent. The enqueue slice uses 504 of 900 tokens.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=d7529493">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2a0b5ea0">
-<link rel="stylesheet" href="style.css?v=a9cc9ae9">
-<script src="motion.js?v=79b60a6e" defer></script>
+<link rel="stylesheet" href="style.css?v=955c35d5">
+<script src="motion.js?v=fe0c4cf5" defer></script>
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -251,8 +251,9 @@
   <section id="steps" class="band">
     <div class="wrap">
       <div class="head"><h2>Three steps</h2><p>From a GitHub issue to a graph your whole team can query.</p></div>
+      <div class="pipeline scene">
       <ol class="steps">
-        <li class="scene">
+        <li>
           <div class="panel">
             <span class="number" aria-hidden="true">01</span>
             <h3>Request access</h3>
@@ -262,18 +263,18 @@ use      two repositories
 contact  your public handle</code></pre>
           </div>
         </li>
-        <li class="scene">
+        <li>
           <i class="flow" aria-hidden="true"><svg viewBox="0 0 40 10"><path d="M0 5H40"/></svg></i>
           <div class="panel">
             <span class="number" aria-hidden="true">02</span>
             <h3>Add repositories</h3>
             <p>Add your repositories and a push webhook. Every push updates the shared graph.</p>
-            <pre class="print"><code>github.com/acme/api   main
-github.com/acme/web   main
-webhook               push</code></pre>
+            <pre class="print"><code><span>github.com/acme/api   main</span>
+<span>github.com/acme/web   main</span>
+<span>webhook               push</span></code></pre>
           </div>
         </li>
-        <li class="scene">
+        <li>
           <i class="flow" aria-hidden="true"><svg viewBox="0 0 40 10"><path d="M0 5H40"/></svg></i>
           <div class="panel">
             <span class="number" aria-hidden="true">03</span>
@@ -286,6 +287,7 @@ webhook               push</code></pre>
         </li>
       </ol>
       <p class="strip">Rust, Python, JavaScript, TypeScript, plus 20+ tree sitter grammars and text analysis.</p>
+      </div>
     </div>
   </section>
 
@@ -294,47 +296,64 @@ webhook               push</code></pre>
       <div class="head"><h2>Constant context</h2><p>Tokens an agent reads to learn an architecture. All bars share one scale.</p></div>
       <div class="compare">
       <figure class="stack scene print">
-        <svg class="iso" viewBox="-236 -188 392 338" aria-hidden="true">
+        <svg class="iso" viewBox="-236 -188 392 338" role="group" aria-label="The six files behind the enqueue answer, and its slice">
             <defs><linearGradient id="f-top" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#d3e5f8" stop-opacity="0.86"/><stop offset="1" stop-color="#86add6" stop-opacity="0.7"/></linearGradient><linearGradient id="f-left" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6796c8" stop-opacity="0.88"/><stop offset="1" stop-color="#41709f" stop-opacity="0.86"/></linearGradient><linearGradient id="f-right" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2c5885" stop-opacity="0.94"/><stop offset="1" stop-color="#193d63" stop-opacity="0.94"/></linearGradient><linearGradient id="s-top" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#ffe6a6"/><stop offset="1" stop-color="#f2c14e"/></linearGradient><linearGradient id="s-left" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#dba235"/><stop offset="1" stop-color="#c08722"/></linearGradient><linearGradient id="s-right" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8f6416"/><stop offset="1" stop-color="#6f4b0d"/></linearGradient><radialGradient id="s-glow"><stop stop-color="#f2c14e" stop-opacity="0.34"/><stop offset=".6" stop-color="#f2c14e" stop-opacity="0.1"/><stop offset="1" stop-color="#f2c14e" stop-opacity="0"/></radialGradient><radialGradient id="f-ground"><stop stop-color="#020b16" stop-opacity="0.75"/><stop offset=".6" stop-color="#020b16" stop-opacity="0.4"/><stop offset="1" stop-color="#020b16" stop-opacity="0"/></radialGradient><radialGradient id="f-shade"><stop offset=".35" stop-color="#0c2f53" stop-opacity="0"/><stop offset="1" stop-color="#0c2f53" stop-opacity=".5"/></radialGradient></defs>
             <ellipse cx="0" cy="77.5" rx="168" ry="88" fill="url(#f-ground)"/>
-            <g><path fill="url(#f-left)" d="M-116.9 19.1L0 86.6L0 135L-116.9 67.5z"/><path fill="url(#f-right)" d="M0 86.6L116.9 19.1L116.9 67.5L0 135z"/><path fill="url(#f-top)" d="M-116.9 19.1L0 -48.4L116.9 19.1L0 86.6z"/><path class="bevel" d="M-116.9 19.1L0 86.6L116.9 19.1L112.4 19.1L0 84L-112.4 19.1z"/><path class="rim" d="M-116.9 19.1L0 86.6L116.9 19.1"/><path class="ridge" d="M0 86.6L0 135"/></g>
-            <g><path fill="url(#f-left)" d="M-116.9 -26L0 41.5L0 82.6L-116.9 15.1z"/><path fill="url(#f-right)" d="M0 41.5L116.9 -26L116.9 15.1L0 82.6z"/><path fill="url(#f-top)" d="M-116.9 -26L0 -93.5L116.9 -26L0 41.5z"/><path class="bevel" d="M-116.9 -26L0 41.5L116.9 -26L112.4 -26L0 38.9L-112.4 -26z"/><path class="rim" d="M-116.9 -26L0 41.5L116.9 -26"/><path class="ridge" d="M0 41.5L0 82.6"/></g>
-            <g><path fill="url(#f-left)" d="M-116.9 -47.2L0 20.3L0 37.5L-116.9 -30z"/><path fill="url(#f-right)" d="M0 20.3L116.9 -47.2L116.9 -30L0 37.5z"/><path fill="url(#f-top)" d="M-116.9 -47.2L0 -114.7L116.9 -47.2L0 20.3z"/><path fill="url(#f-shade)" d="M-116.9 -47.2L0 -114.7L116.9 -47.2L0 20.3z"/><path class="bevel" d="M-116.9 -47.2L0 20.3L116.9 -47.2L112.4 -47.2L0 17.7L-112.4 -47.2z"/><path class="rim" d="M-116.9 -47.2L0 20.3L116.9 -47.2"/><path class="ridge" d="M0 20.3L0 37.5"/></g>
-            <g class="slice"><ellipse cx="-47.6" cy="-41.9" rx="142" ry="86" fill="url(#s-glow)"/><path fill="url(#s-left)" d="M-116.9 -67.9L0 -0.4L0 6.3L-116.9 -61.2z"/><path fill="url(#s-right)" d="M0 -0.4L116.9 -67.9L116.9 -61.2L0 6.3z"/><path fill="url(#s-top)" d="M-116.9 -67.9L0 -135.4L116.9 -67.9L0 -0.4z"/><path class="bevel" d="M-116.9 -67.9L0 -0.4L116.9 -67.9L112.4 -67.9L0 -3L-112.4 -67.9z"/><path class="rim" d="M-116.9 -67.9L0 -0.4L116.9 -67.9"/><path class="ridge" d="M0 -0.4L0 6.3"/></g>
-            <g><path fill="url(#f-left)" d="M-116.9 -90.5L0 -23L0 -14.4L-116.9 -81.9z"/><path fill="url(#f-right)" d="M0 -23L116.9 -90.5L116.9 -81.9L0 -14.4z"/><path fill="url(#f-top)" d="M-116.9 -90.5L0 -158L116.9 -90.5L0 -23z"/><path class="bevel" d="M-116.9 -90.5L0 -23L116.9 -90.5L112.4 -90.5L0 -25.6L-112.4 -90.5z"/><path class="rim" d="M-116.9 -90.5L0 -23L116.9 -90.5"/><path class="ridge" d="M0 -23L0 -14.4"/></g>
-            <g><path fill="url(#f-left)" d="M-116.9 -102.2L0 -34.7L0 -27L-116.9 -94.5z"/><path fill="url(#f-right)" d="M0 -34.7L116.9 -102.2L116.9 -94.5L0 -27z"/><path fill="url(#f-top)" d="M-116.9 -102.2L0 -169.7L116.9 -102.2L0 -34.7z"/><path class="bevel" d="M-116.9 -102.2L0 -34.7L116.9 -102.2L112.4 -102.2L0 -37.3L-112.4 -102.2z"/><path class="rim" d="M-116.9 -102.2L0 -34.7L116.9 -102.2"/><path class="ridge" d="M0 -34.7L0 -27"/></g>
-            <g><path fill="url(#f-left)" d="M-116.9 -110.4L0 -42.9L0 -38.7L-116.9 -106.2z"/><path fill="url(#f-right)" d="M0 -42.9L116.9 -110.4L116.9 -106.2L0 -38.7z"/><path fill="url(#f-top)" d="M-116.9 -110.4L0 -177.9L116.9 -110.4L0 -42.9z"/><path fill="url(#f-shade)" d="M-116.9 -110.4L0 -177.9L116.9 -110.4L0 -42.9z"/><path class="bevel" d="M-116.9 -110.4L0 -42.9L116.9 -110.4L112.4 -110.4L0 -45.5L-112.4 -110.4z"/><path class="rim" d="M-116.9 -110.4L0 -42.9L116.9 -110.4"/><path class="ridge" d="M0 -42.9L0 -38.7"/></g>
-            <g class="cad"><path d="M-210.4 -6.9V150"/><circle cx="-210.4" cy="-6.9" r="2.2"/><path d="M121.9 -110.4H142.9M121.9 67.5H142.9M136.9 -110.4V150"/><path class="tip" d="M136.9 -110.4l-3 9h6zM136.9 67.5l-3 -9h6z"/></g>
+            <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 19.1L0 86.6L0 135L-116.9 67.5z"/><path fill="url(#f-right)" d="M0 86.6L116.9 19.1L116.9 67.5L0 135z"/><path fill="url(#f-top)" d="M-116.9 19.1L0 -48.4L116.9 19.1L0 86.6z"/><path class="bevel" d="M-116.9 19.1L0 86.6L116.9 19.1L112.4 19.1L0 84L-112.4 19.1z"/><path class="rim" d="M-116.9 19.1L0 86.6L116.9 19.1"/><path class="ridge" d="M0 86.6L0 135"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="tenant.rs, 10,904 tokens" d="M-116.9 19.1L0 -48.4L116.9 19.1V67.5L0 135L-116.9 67.5z"/></g>
+            <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -26L0 41.5L0 82.6L-116.9 15.1z"/><path fill="url(#f-right)" d="M0 41.5L116.9 -26L116.9 15.1L0 82.6z"/><path fill="url(#f-top)" d="M-116.9 -26L0 -93.5L116.9 -26L0 41.5z"/><path class="bevel" d="M-116.9 -26L0 41.5L116.9 -26L112.4 -26L0 38.9L-112.4 -26z"/><path class="rim" d="M-116.9 -26L0 41.5L116.9 -26"/><path class="ridge" d="M0 41.5L0 82.6"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="admin.rs, 9,255 tokens" d="M-116.9 -26L0 -93.5L116.9 -26V19.1L0 86.6L-116.9 19.1z"/></g>
+            <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -47.2L0 20.3L0 37.5L-116.9 -30z"/><path fill="url(#f-right)" d="M0 20.3L116.9 -47.2L116.9 -30L0 37.5z"/><path fill="url(#f-top)" d="M-116.9 -47.2L0 -114.7L116.9 -47.2L0 20.3z"/><path fill="url(#f-shade)" d="M-116.9 -47.2L0 -114.7L116.9 -47.2L0 20.3z"/><path class="bevel" d="M-116.9 -47.2L0 20.3L116.9 -47.2L112.4 -47.2L0 17.7L-112.4 -47.2z"/><path class="rim" d="M-116.9 -47.2L0 20.3L116.9 -47.2"/><path class="ridge" d="M0 20.3L0 37.5"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="http.rs, 3,879 tokens" d="M-116.9 -47.2L0 -114.7L116.9 -47.2V-26L0 41.5L-116.9 -26z"/></g>
+            <g class="slice"><g class="lift"><ellipse cx="-47.6" cy="-41.9" rx="142" ry="86" fill="url(#s-glow)"/><path fill="url(#s-left)" d="M-116.9 -67.9L0 -0.4L0 6.3L-116.9 -61.2z"/><path fill="url(#s-right)" d="M0 -0.4L116.9 -67.9L116.9 -61.2L0 6.3z"/><path fill="url(#s-top)" d="M-116.9 -67.9L0 -135.4L116.9 -67.9L0 -0.4z"/><path class="bevel" d="M-116.9 -67.9L0 -0.4L116.9 -67.9L112.4 -67.9L0 -3L-112.4 -67.9z"/><path class="rim" d="M-116.9 -67.9L0 -0.4L116.9 -67.9"/><path class="ridge" d="M0 -0.4L0 6.3"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="enqueue slice, 504 tokens" d="M-116.9 -67.9L0 -135.4L116.9 -67.9V-61.2L0 6.3L-116.9 -61.2z"/></g>
+            <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -90.5L0 -23L0 -14.4L-116.9 -81.9z"/><path fill="url(#f-right)" d="M0 -23L116.9 -90.5L116.9 -81.9L0 -14.4z"/><path fill="url(#f-top)" d="M-116.9 -90.5L0 -158L116.9 -90.5L0 -23z"/><path class="bevel" d="M-116.9 -90.5L0 -23L116.9 -90.5L112.4 -90.5L0 -25.6L-112.4 -90.5z"/><path class="rim" d="M-116.9 -90.5L0 -23L116.9 -90.5"/><path class="ridge" d="M0 -23L0 -14.4"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="sync.rs, 1,927 tokens" d="M-116.9 -90.5L0 -158L116.9 -90.5V-77.9L0 -10.4L-116.9 -77.9z"/></g>
+            <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -102.2L0 -34.7L0 -27L-116.9 -94.5z"/><path fill="url(#f-right)" d="M0 -34.7L116.9 -102.2L116.9 -94.5L0 -27z"/><path fill="url(#f-top)" d="M-116.9 -102.2L0 -169.7L116.9 -102.2L0 -34.7z"/><path class="bevel" d="M-116.9 -102.2L0 -34.7L116.9 -102.2L112.4 -102.2L0 -37.3L-112.4 -102.2z"/><path class="rim" d="M-116.9 -102.2L0 -34.7L116.9 -102.2"/><path class="ridge" d="M0 -34.7L0 -27"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="lib.rs, 1,725 tokens" d="M-116.9 -102.2L0 -169.7L116.9 -102.2V-90.5L0 -23L-116.9 -90.5z"/></g>
+            <g><g class="lift"><path fill="url(#f-left)" d="M-116.9 -110.4L0 -42.9L0 -38.7L-116.9 -106.2z"/><path fill="url(#f-right)" d="M0 -42.9L116.9 -110.4L116.9 -106.2L0 -38.7z"/><path fill="url(#f-top)" d="M-116.9 -110.4L0 -177.9L116.9 -110.4L0 -42.9z"/><path fill="url(#f-shade)" d="M-116.9 -110.4L0 -177.9L116.9 -110.4L0 -42.9z"/><path class="bevel" d="M-116.9 -110.4L0 -42.9L116.9 -110.4L112.4 -110.4L0 -45.5L-112.4 -110.4z"/><path class="rim" d="M-116.9 -110.4L0 -42.9L116.9 -110.4"/><path class="ridge" d="M0 -42.9L0 -38.7"/></g><path class="hit" role="button" tabindex="0" aria-pressed="false" aria-label="webhook.rs, 956 tokens" d="M-116.9 -110.4L0 -177.9L116.9 -110.4V-102.2L0 -34.7L-116.9 -102.2z"/></g>
+            <g class="cad"><path d="M-210.4 -6.9V160"/><circle cx="-210.4" cy="-6.9" r="2.2"/><path d="M121.9 -110.4H142.9M121.9 67.5H142.9M136.9 -110.4V150"/><path class="tip" d="M136.9 -110.4l-3 9h6zM136.9 67.5l-3 -9h6z"/></g>
         </svg>
         <figcaption>
           <p><strong>504 tokens</strong> one slice of rustiphy</p>
           <p><strong>6 whole files</strong> 28,646 tokens for the same answer</p>
+          <div class="pick"><p aria-live="polite"><strong></strong><span></span></p><button type="button">Next</button><button type="button">Reset</button></div>
         </figcaption>
       </figure>
       <ul class="scale print">
-        <li class="kalyz scene" tabindex="0">
-          <div class="repo"><h3>kalyz-portal</h3><p>158 files</p></div>
+        <li class="kalyz scene">
+          <div class="repo"><h3><button type="button" aria-expanded="false" aria-controls="proof-kalyz">kalyz-portal</button></h3><p>158 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>5,252</b></dd></div>
             <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>873</b></dd></div>
           </dl>
           <p class="ratio"><strong>6.02x</strong> fewer tokens</p>
+          <div class="proof" id="proof-kalyz"><div>
+            <p><b>Tokens</b> <span>graphify 5,252, rustiphy 873</span></p>
+            <p><b>Full build</b> <span>graphify 4.1 s, rustiphy 0.12 s</span></p>
+            <p><b>Method</b> <span>code only, no LLM, o200k, LF, fixed commit</span></p>
+          </div></div>
         </li>
-        <li class="surgeon scene" tabindex="0">
-          <div class="repo"><h3>LLM-Surgeon</h3><p>411 files</p></div>
+        <li class="surgeon scene">
+          <div class="repo"><h3><button type="button" aria-expanded="false" aria-controls="proof-surgeon">LLM-Surgeon</button></h3><p>411 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>26,247</b></dd></div>
             <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>848</b></dd></div>
           </dl>
           <p class="ratio"><strong>30.95x</strong> fewer tokens</p>
+          <div class="proof" id="proof-surgeon"><div>
+            <p><b>Tokens</b> <span>graphify 26,247, rustiphy 848</span></p>
+            <p><b>Full build</b> <span>graphify 19.2 s, rustiphy 0.58 s</span></p>
+            <p><b>Method</b> <span>code only, no LLM, o200k, LF, fixed commit</span></p>
+          </div></div>
         </li>
-        <li class="mistral scene" tabindex="0">
-          <div class="repo"><h3>mistral.rs</h3><p>1,647 files</p></div>
+        <li class="mistral scene">
+          <div class="repo"><h3><button type="button" aria-expanded="false" aria-controls="proof-mistral">mistral.rs</button></h3><p>1,647 files</p></div>
           <dl>
             <div><dt>graphify</dt><dd><span class="rail" aria-hidden="true"><i class="other"></i></span><b>65,536</b></dd></div>
             <div><dt>rustiphy</dt><dd><span class="rail" aria-hidden="true"><i class="ours"></i></span><b>884</b></dd></div>
           </dl>
           <p class="ratio"><strong>74.14x</strong> fewer tokens</p>
+          <div class="proof" id="proof-mistral"><div>
+            <p><b>Tokens</b> <span>graphify 65,536, rustiphy 884</span></p>
+            <p><b>Full build</b> <span>graphify 107.2 s, rustiphy 1.70 s</span></p>
+            <p><b>Files read</b> <span>graphify 1,699, rustiphy 1,647, with 1,638 in common</span></p>
+            <p><b>Method</b> <span>code only, no LLM, o200k, LF, fixed commit</span></p>
+          </div></div>
         </li>
       </ul>
       </div>
@@ -415,38 +434,38 @@ webhook               push</code></pre>
         </div>
         <figure class="print">
           <svg class="blocks" viewBox="-200 -48 434 310" aria-hidden="true">
-              <defs><g id="o1"><path fill="#153b63" d="M-29.4 5L0 22L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 22L29.4 5L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 5L0 -12L29.4 5L0 22z"/><path class="lip" d="M-29.4 5L0 22L29.4 5M0 22V34"/></g><g id="o2"><path fill="#153b63" d="M-29.4 -5L0 12L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 12L29.4 -5L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 -5L0 -22L29.4 -5L0 12z"/><path class="lip" d="M-29.4 -5L0 12L29.4 -5M0 12V34"/></g><g id="o3"><path fill="#153b63" d="M-29.4 -17L0 0L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 0L29.4 -17L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 -17L0 -34L29.4 -17L0 0z"/><path class="lip" d="M-29.4 -17L0 0L29.4 -17M0 0V34"/></g><g id="b1"><path fill="#6f9ac8" d="M-29.4 1L0 18L0 34L-29.4 17z"/><path fill="#3d6997" d="M0 18L29.4 1L29.4 17L0 34z"/><path fill="#bcd6f1" d="M-29.4 1L0 -16L29.4 1L0 18z"/><path class="lip" d="M-29.4 1L0 18L29.4 1M0 18V34"/></g><g id="b2"><path fill="#6f9ac8" d="M-29.4 -9L0 8L0 34L-29.4 17z"/><path fill="#3d6997" d="M0 8L29.4 -9L29.4 17L0 34z"/><path fill="#bcd6f1" d="M-29.4 -9L0 -26L29.4 -9L0 8z"/><path class="lip" d="M-29.4 -9L0 8L29.4 -9M0 8V34"/></g><g id="a1"><path fill="#cb952d" d="M-29.4 1L0 18L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 18L29.4 1L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 1L0 -16L29.4 1L0 18z"/><path class="lip" d="M-29.4 1L0 18L29.4 1M0 18V34"/></g><g id="a2"><path fill="#cb952d" d="M-29.4 -9L0 8L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 8L29.4 -9L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 -9L0 -26L29.4 -9L0 8z"/><path class="lip" d="M-29.4 -9L0 8L29.4 -9M0 8V34"/></g><g id="a3"><path fill="#cb952d" d="M-29.4 -21L0 -4L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 -4L29.4 -21L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 -21L0 -38L29.4 -21L0 -4z"/><path class="lip" d="M-29.4 -21L0 -4L29.4 -21M0 -4V34"/></g></defs>
+              <defs><g id="h1"><path class="tile" d="M-34.6 1L0 -19L34.6 1V17L0 37L-34.6 17z"/><path class="ghost" d="M-29.4 1L0 -16L29.4 1V17L0 34L-29.4 17zM-29.4 1L0 18L29.4 1M0 18V34"/></g><g id="h2"><path class="tile" d="M-34.6 -9L0 -29L34.6 -9V17L0 37L-34.6 17z"/><path class="ghost" d="M-29.4 -9L0 -26L29.4 -9V17L0 34L-29.4 17zM-29.4 -9L0 8L29.4 -9M0 8V34"/></g><g id="h3"><path class="tile" d="M-34.6 -21L0 -41L34.6 -21V17L0 37L-34.6 17z"/><path class="ghost" d="M-29.4 -21L0 -38L29.4 -21V17L0 34L-29.4 17zM-29.4 -21L0 -4L29.4 -21M0 -4V34"/></g><g id="o1"><path fill="#153b63" d="M-29.4 5L0 22L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 22L29.4 5L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 5L0 -12L29.4 5L0 22z"/><path class="lip" d="M-29.4 5L0 22L29.4 5M0 22V34"/></g><g id="o2"><path fill="#153b63" d="M-29.4 -5L0 12L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 12L29.4 -5L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 -5L0 -22L29.4 -5L0 12z"/><path class="lip" d="M-29.4 -5L0 12L29.4 -5M0 12V34"/></g><g id="o3"><path fill="#153b63" d="M-29.4 -17L0 0L0 34L-29.4 17z"/><path fill="#0f2f52" d="M0 0L29.4 -17L29.4 17L0 34z"/><path fill="#1d4873" d="M-29.4 -17L0 -34L29.4 -17L0 0z"/><path class="lip" d="M-29.4 -17L0 0L29.4 -17M0 0V34"/></g><g id="b1"><path fill="#6f9ac8" d="M-29.4 1L0 18L0 34L-29.4 17z"/><path fill="#3d6997" d="M0 18L29.4 1L29.4 17L0 34z"/><path fill="#bcd6f1" d="M-29.4 1L0 -16L29.4 1L0 18z"/><path class="lip" d="M-29.4 1L0 18L29.4 1M0 18V34"/></g><g id="b2"><path fill="#6f9ac8" d="M-29.4 -9L0 8L0 34L-29.4 17z"/><path fill="#3d6997" d="M0 8L29.4 -9L29.4 17L0 34z"/><path fill="#bcd6f1" d="M-29.4 -9L0 -26L29.4 -9L0 8z"/><path class="lip" d="M-29.4 -9L0 8L29.4 -9M0 8V34"/></g><g id="a1"><path fill="#cb952d" d="M-29.4 1L0 18L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 18L29.4 1L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 1L0 -16L29.4 1L0 18z"/><path class="lip" d="M-29.4 1L0 18L29.4 1M0 18V34"/></g><g id="a2"><path fill="#cb952d" d="M-29.4 -9L0 8L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 8L29.4 -9L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 -9L0 -26L29.4 -9L0 8z"/><path class="lip" d="M-29.4 -9L0 8L29.4 -9M0 8V34"/></g><g id="a3"><path fill="#cb952d" d="M-29.4 -21L0 -4L0 34L-29.4 17z"/><path fill="#8d6215" d="M0 -4L29.4 -21L29.4 17L0 34z"/><path fill="#f8d274" d="M-29.4 -21L0 -38L29.4 -21L0 -4z"/><path class="lip" d="M-29.4 -21L0 -4L29.4 -21M0 -4V34"/></g></defs>
               <path class="plan-grid" d="M13.9 -8L-187.1 108M48.5 12L-152.4 128M83.1 32L-117.8 148M117.8 52L-83.1 168M152.4 72L-48.5 188M187.1 92L-13.9 208M221.7 112L20.8 228M-13.9 -8L221.7 128M-48.5 12L187.1 148M-83.1 32L152.4 168M-117.8 52L117.8 188M-152.4 72L83.1 208M-187.1 92L48.5 228"/>
-              <g class="z3 d9" transform="translate(0 3)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d8" transform="translate(-34.6 23)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d8" transform="translate(34.6 23)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d7" transform="translate(-69.3 43)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d7" transform="translate(0 43)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d7" transform="translate(69.3 43)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d6" transform="translate(-103.9 63)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d6" transform="translate(-34.6 63)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d6" transform="translate(34.6 63)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d6" transform="translate(103.9 63)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d5" transform="translate(-138.6 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d5" transform="translate(-69.3 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d5" transform="translate(0 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d5" transform="translate(69.3 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d5" transform="translate(138.6 83)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d4" transform="translate(-103.9 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d4" transform="translate(-34.6 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d4" transform="translate(34.6 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d4" transform="translate(103.9 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z3 d4" transform="translate(173.2 103)"><use href="#o3"/><use class="amber" href="#a3"/></g>
-              <g class="z2 d3" transform="translate(-69.3 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z2 d3" transform="translate(0 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z2 d3" transform="translate(69.3 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z2 d3" transform="translate(138.6 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z2 d2" transform="translate(-34.6 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z2 d2" transform="translate(34.6 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z2 d2" transform="translate(103.9 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z2 d1" transform="translate(0 163)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z2 d1" transform="translate(69.3 163)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/></g>
-              <g class="z1 d0" transform="translate(34.6 183)"><use href="#o1"/><use class="blue" href="#b1"/><use class="amber" href="#a1"/></g>
+              <g class="z3 d9" transform="translate(0 3)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d8" transform="translate(-34.6 23)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d8" transform="translate(34.6 23)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d7" transform="translate(-69.3 43)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d7" transform="translate(0 43)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d7" transform="translate(69.3 43)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d6" transform="translate(-103.9 63)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d6" transform="translate(-34.6 63)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d6" transform="translate(34.6 63)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d6" transform="translate(103.9 63)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d5" transform="translate(-138.6 83)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d5" transform="translate(-69.3 83)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d5" transform="translate(0 83)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d5" transform="translate(69.3 83)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d5" transform="translate(138.6 83)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d4" transform="translate(-103.9 103)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d4" transform="translate(-34.6 103)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d4" transform="translate(34.6 103)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d4" transform="translate(103.9 103)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z3 d4" transform="translate(173.2 103)"><use href="#o3"/><use class="amber" href="#a3"/><use class="hit" href="#h3"/></g>
+              <g class="z2 d3" transform="translate(-69.3 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z2 d3" transform="translate(0 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z2 d3" transform="translate(69.3 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z2 d3" transform="translate(138.6 123)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z2 d2" transform="translate(-34.6 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z2 d2" transform="translate(34.6 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z2 d2" transform="translate(103.9 143)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z2 d1" transform="translate(0 163)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z2 d1" transform="translate(69.3 163)"><use href="#o2"/><use class="blue" href="#b2"/><use class="amber" href="#a2"/><use class="hit" href="#h2"/></g>
+              <g class="z1 d0" transform="translate(34.6 183)"><use href="#o1"/><use class="blue" href="#b1"/><use class="amber" href="#a1"/><use class="hit" href="#h1"/></g>
               <path class="lid for-free" d="M-2.6 156.5L34.6 135L71.9 156.5L34.6 178zM-2.6 156.5L-2.6 200.5M34.6 178L34.6 222M71.9 156.5L71.9 200.5M-2.6 200.5L34.6 222L71.9 200.5"/>
               <path class="dim for-free" d="M-13.9 208L20.8 228M83.1 208L48.5 228M-9.5 205.5L-18.2 210.5M25.1 225.5L16.5 230.5M78.8 205.5L87.5 210.5M44.2 225.5L52.8 230.5"/><path class="dim for-pro" d="M-117.8 148L20.8 228M187.1 148L48.5 228M-113.4 145.5L-122.1 150.5M25.1 225.5L16.5 230.5M182.7 145.5L191.4 150.5M44.2 225.5L52.8 230.5"/><path class="dim for-team" d="M-187.1 108L20.8 228M221.7 128L48.5 228M-182.7 105.5L-191.4 110.5M25.1 225.5L16.5 230.5M217.4 125.5L226 130.5M44.2 225.5L52.8 230.5"/><path class="lead" d="M34.6 230V262"/><circle class="lead" cx="34.6" cy="230" r="2.2"/>
             </svg>
@@ -522,14 +541,14 @@ webhook               push</code></pre>
         <h2>Local CLI</h2>
         <p class="lead">The CLI and its MCP server run offline. No account, no LLM.</p>
         <p class="note">The first launch registers rustiphy with Claude Code, Codex CLI and OpenCode, plus Gemini CLI, Antigravity and Cursor when installed. Set <code>RUSTIPHY_NO_AUTO_SETUP=1</code> to opt out.</p>
-        <p class="note">These commands install the current source. Release 0.1.0 on crates.io is older: Rust, Python, JavaScript and TypeScript only, no workspaces, no server.</p>
+        <p class="note">These commands install the current source. Release <code>0.1.0</code> on crates.io is older: Rust, Python, JavaScript and TypeScript only, no workspaces, no server.</p>
       </div>
       <div class="window print scene">
         <div class="titlebar"><span>shell</span><button class="copy" type="button" hidden>Copy</button><span class="spoken" role="status"></span></div>
-        <pre class="shell"><code><span>cargo install --git https://github.com/truekiwwy/rustiphy rustiphy</span>
-<span>cd path/to/repository</span>
-<span>rustiphy build</span>
-<span>rustiphy view</span></code></pre>
+        <pre class="shell"><code><span data-role="install"><i></i>cargo install --git https://github.com/truekiwwy/rustiphy rustiphy</span>
+<span data-role="enter repo"><i></i>cd path/to/repository</span>
+<span data-role="index"><i></i>rustiphy build</span>
+<span data-role="inspect"><i></i>rustiphy view</span></code></pre>
         <i class="sheen"></i>
       </div>
     </div>
@@ -541,19 +560,19 @@ webhook               push</code></pre>
       <div class="questions">
         <details open>
           <summary>How does the free month work?</summary>
-          <p>Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of your plan. You pay nothing to start.</p>
+          <div class="answer"><p>Ask for pro or team in a GitHub issue. Your month starts when we activate your organization, with every limit of your plan. You pay nothing to start.</p></div>
         </details>
         <details>
           <summary>How do I pay after the free month?</summary>
-          <p>We renew each month with you by hand: crypto until March 2027, then card via Polar. If you stop, hosted queries and syncs stop too.</p>
+          <div class="answer"><p>We renew each month with you by hand: crypto until March 2027, then card via Polar. If you stop, hosted queries and syncs stop too.</p></div>
         </details>
         <details>
           <summary>Can I host it myself?</summary>
-          <p>Yes. The code is under the MIT license and the server runs with Docker Compose behind your reverse proxy. A private server can turn off every plan limit. Start from <a href="https://github.com/truekiwwy/rustiphy">the repository</a>.</p>
+          <div class="answer"><p>Yes. The code is under the MIT license and the server runs with Docker Compose behind your reverse proxy. A private server can turn off every plan limit. Start from <a href="https://github.com/truekiwwy/rustiphy">the repository</a>.</p></div>
         </details>
         <details>
           <summary>How do repositories sync?</summary>
-          <p>The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private.</p>
+          <div class="answer"><p>The server keeps a shallow clone of the branch you choose. A signed push webhook from GitHub or GitLab updates it. A private repository needs a read only token, set up with you in private.</p></div>
         </details>
       </div>
       <div id="access" class="access">
